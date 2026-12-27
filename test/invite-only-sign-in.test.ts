@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 import { createDatabase } from "./support/database";
 
 // Every way in, while Thales is invite-only. The database is the real schema in
@@ -122,7 +123,7 @@ beforeEach(async () => {
 
 const invite = (email: string) => prisma.invitedEmail.create({ data: { email } });
 const account = (authUserId: string | null, email: string, onboardingCompleted = true) =>
-  prisma.user.create({ data: { authUserId, email, onboardingCompleted, timeZone: "UTC" } });
+  prisma.user.create({ data: { authUserId, email, onboardingCompleted, agreedVersion: onboardingCompleted ? AGREEMENT_VERSION : null, timeZone: "UTC" } });
 const emails = async () => (await prisma.user.findMany({ orderBy: { email: "asc" } })).map((user) => user.email);
 const deletions = () => calls.filter((call) => call.startsWith("DELETE"));
 
@@ -232,6 +233,72 @@ const credentials = () => {
   form.set("password", "valid-password");
   return form;
 };
+
+describe("deleting the account", () => {
+  const saved = async () => (await prisma.invitedEmail.findMany({ orderBy: { email: "asc" } })).map(({ email }) => email);
+  const deleteAccount = async () =>
+    (await import("@/src/features/settings/actions/data-privacy")).deleteAccountAction("delete my account");
+  const sam = viaGoogle(SAM, "sam_lee@example.com");
+
+  it("removes its invite in any letter case, and no one else's", async () => {
+    for (const email of ["sam_lee@example.com", "Sam_Lee@Example.com", "samxlee@example.com", "sam%lee@example.com", "sam@example.com"]) await invite(email);
+    await account(SAM, "SAM_Lee@example.com");
+    signedInAs(sam);
+
+    await expect(deleteAccount()).resolves.toMatchObject({ ok: true });
+    await expect(emails()).resolves.toEqual([]);
+    expect((await saved()).sort()).toEqual(["sam%lee@example.com", "sam@example.com", "samxlee@example.com"]);
+    // So coming back takes a new invite.
+    await expect(comeBackFromGoogle(sam)).resolves.toBe("/login?notice=invite-only");
+  });
+
+  it("removes it while Thales is open to anyone, too", async () => {
+    mocks.inviteOnly = "false";
+    await invite("sam_lee@example.com");
+    await account(SAM, "sam_lee@example.com");
+    signedInAs(sam);
+
+    await expect(deleteAccount()).resolves.toMatchObject({ ok: true });
+    await expect(saved()).resolves.toEqual([]);
+  });
+
+  it("keeps the invite when the account can't be deleted", async () => {
+    await invite("sam_lee@example.com");
+    await account(SAM, "sam_lee@example.com");
+    signedInAs(sam);
+    await db.exec(`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$;
+      CREATE TRIGGER refuse BEFORE DELETE ON "User" FOR EACH ROW EXECUTE FUNCTION refuse()`);
+    try {
+      const before = await everyRow();
+      await expect(deleteAccount()).resolves.toEqual({ message: "Could not delete your account. Nothing was removed — try again in a moment." });
+      await expect(everyRow()).resolves.toEqual(before);
+      expect(deletions()).toEqual([]);
+    } finally {
+      await db.exec('DROP FUNCTION refuse CASCADE');
+    }
+  });
+
+  it("keeps the account when its invite can't be removed", async () => {
+    mocks.inviteOnly = "false";
+    await account(SAM, "sam_lee@example.com");
+    signedInAs(sam);
+
+    await without("InvitedEmail", async () => {
+      await expect(deleteAccount()).resolves.toEqual({ message: "Could not delete your account. Nothing was removed — try again in a moment." });
+    });
+    await expect(emails()).resolves.toEqual(["sam_lee@example.com"]);
+    expect(deletions()).toEqual([]);
+  });
+
+  it("lets the owner back in without an invite", async () => {
+    const owner = viaGoogle(SAM, OWNER);
+    await account(SAM, OWNER);
+    signedInAs(owner);
+
+    await expect(deleteAccount()).resolves.toMatchObject({ ok: true });
+    await expect(comeBackFromGoogle(owner)).resolves.toBe("/onboarding");
+  });
+});
 
 describe("coming back from Google", () => {
   it("makes the account of an invited student, as before", async () => {
@@ -590,11 +657,13 @@ describe("with the switch off", () => {
     await expect((await sessions()).getOptionalOnboardedAppUser()).resolves.toBeNull();
   });
 
-  it("the link to Google doesn't ask for an account first", async () => {
+  it("the link to Google is only for an account", async () => {
     signedInAs({ id: LEE, email: "lee@example.com" });
     const { GET } = await import("@/app/api/auth/google/link/route");
 
-    expect((await GET(request("/api/auth/google/link"))).headers.get("location")).toBe("https://google.test/authorize");
+    // Someone without an account hasn't agreed to the terms.
+    expect((await GET(request("/api/auth/google/link"))).headers.get("location")).toBe("http://localhost/login?notice=google-link-review");
+    expect(calls).not.toContain("GET /user/identities/authorize");
   });
 
   it("the pages offer email and password as before", async () => {

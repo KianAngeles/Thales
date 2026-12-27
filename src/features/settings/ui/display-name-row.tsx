@@ -70,7 +70,7 @@ export function DisplayNameRow({
   return (
     <SettingsRow
       label="Display name"
-      description="What Thales calls you — in the sidebar, and when the Study Partner is talking to you. Leave it empty to go back to your email address."
+      description="What Thales calls you in the sidebar. Leave it empty to go back to your email address."
       control={
         <Input
           aria-label="Display name"

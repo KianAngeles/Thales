@@ -31,7 +31,6 @@ export type ResearchChatPlan = {
 
 export async function planResearchChat(input: {
   userId: string;
-  displayName: string | null | undefined;
   message: string;
   context: ResearchChatContext;
   historyFor: (context: ResearchChatContext) => ResearchHistory;
@@ -52,7 +51,6 @@ export async function planResearchChat(input: {
     history: request.history,
     document: request.document,
     grounding: RESEARCH_CHAT_GROUNDING,
-    displayName: input.displayName,
   }));
 
   // Gemini takes any request while the student has some left today. With no

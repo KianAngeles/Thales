@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   failure: null as unknown,
   // Waited for before the answer, or before the failure.
   delay: null as Promise<void> | null,
-  appUser: null as { id: string; email: string; onboardingCompleted: boolean } | null,
+  appUser: null as { id: string; email: string; onboardingCompleted: boolean; agreedVersion: string | null } | null,
   invited: false,
   realSupabase: false,
 }));
@@ -61,11 +61,12 @@ import LoginPage from "@/app/(auth)/login/page";
 import nextConfig from "@/next.config";
 import { config, proxy } from "@/proxy";
 import { buildContentSecurityPolicy } from "@/src/server/security/csp";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 const headline = "Watch a PDF become a study session.";
 const sentence = "Thales turns your own reading into flashcards, quizzes, answers and a cited draft.";
 const title = "Thales: watch a PDF become a study session";
-const student = { id: "user-1", email: "student@example.com", onboardingCompleted: true };
+const student = { id: "user-1", email: "student@example.com", onboardingCompleted: true, agreedVersion: AGREEMENT_VERSION };
 const signedIn = { id: "auth-1", email: "student@example.com" };
 
 /** Where a page sends the visitor, as `url status`, or null when it renders. */

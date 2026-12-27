@@ -1,6 +1,10 @@
 import "server-only";
 
-import { Client, Pool, type PoolConfig } from "pg";
+import { Pool, type PoolConfig } from "pg";
+import { CheckedClient, databaseConnection, RefusedConnection } from "@/src/lib/db/connection.mjs";
+import { createLogger } from "@/src/lib/logger";
+
+const log = createLogger("database");
 
 /**
  * A client that closes its connection when a query on it times out.
@@ -10,7 +14,16 @@ import { Client, Pool, type PoolConfig } from "pg";
  * connection would still be inside the transaction, and later saves on it would
  * report success and never be kept. Closed, the database rolls back.
  */
-class ClosingClient extends Client {
+class ClosingClient extends CheckedClient {
+  // The pool always passes a callback.
+  connect(...[callback]: unknown[]): never {
+    return super.connect((...result: unknown[]) => {
+      const [error] = result;
+      if (error instanceof RefusedConnection) log.error(error.message);
+      (callback as (...all: unknown[]) => void)(...result);
+    }) as never;
+  }
+
   // The driver's own overloads pass straight through.
   query(...args: unknown[]): never {
     const result = (super.query as (...all: unknown[]) => unknown).apply(this, args);
@@ -29,7 +42,6 @@ class ClosingClient extends Client {
 
 export function createPool(connectionString: string, overrides: PoolConfig = {}) {
   return new Pool({
-    connectionString,
     // Per server. Supabase's pooler shares the real connections between
     // servers, so each one keeps few.
     max: 5,
@@ -39,7 +51,9 @@ export function createPool(connectionString: string, overrides: PoolConfig = {})
     // connection held. Not `statement_timeout`, a session setting that the
     // transaction pooler would pass on to whoever gets the connection next.
     query_timeout: 30_000,
-    Client: ClosingClient,
     ...overrides,
+    // Last, so nothing above can loosen how it connects.
+    ...databaseConnection(connectionString),
+    Client: ClosingClient,
   });
 }

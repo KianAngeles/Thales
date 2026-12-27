@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useId } from "react";
 import {
   createDocumentAction,
   type DocumentFormState,
 } from "@/src/features/documents/actions/documents";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
 import { Textarea } from "@/src/ui/textarea";
@@ -19,6 +20,7 @@ export function CreateDocumentForm({
     createDocumentAction,
     {},
   );
+  const privateNoteId = useId();
 
   return (
     <form action={formAction} className="space-y-4">
@@ -65,11 +67,14 @@ export function CreateDocumentForm({
           name="content"
           placeholder="Paste lecture notes, textbook excerpts, or study material here."
           required
+          aria-describedby={privateNoteId}
         />
         {state.fieldErrors?.content ? (
           <span className="text-ui text-warning">{state.fieldErrors.content}</span>
         ) : null}
       </label>
+
+      <PrivateDetailsNote id={privateNoteId} />
 
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Creating document..." : "Create document"}

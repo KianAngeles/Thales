@@ -29,8 +29,6 @@ export type AskAgainMode = "flag" | "all";
 
 export type AskAgainInput = {
   userId: string;
-  /** What the student asked to be called: it is part of the prompt. */
-  displayName: string | null | undefined;
   projectId: string;
   projectTitle: string;
   sessionId: string;
@@ -174,7 +172,7 @@ export async function prepareAskAgain(input: AskAgainInput): Promise<PreparedAsk
   if (!turn) return { status: "no-reply" };
   const message = turn.instruction ? `${turn.question}\n\n${turn.instruction}` : turn.question;
   const plan = await planResearchChat({
-    userId: input.userId, displayName: input.displayName, message, context, historyFor: turn.historyFor,
+    userId: input.userId, message, context, historyFor: turn.historyFor,
   });
   const { sent } = plan;
   if (!sent) return { status: "too-large" };

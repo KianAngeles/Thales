@@ -18,11 +18,8 @@ import { LandingPage } from "@/src/features/landing/ui/landing-page";
 const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
 const words = (node: Element | null) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
 
-// The design file, without the group the page leaves out until it has pages.
 const design = parse(readFileSync("docs/brand/home-page/prototype.html", "utf8"));
 const designScript = design.querySelector("script[data-dc-script]")!.textContent!;
-const finePrint = [...design.querySelectorAll("footer p")].find((p) => words(p) === "The fine print")!;
-finePrint.parentElement!.remove();
 
 const serverHtml = () => renderToString(<LandingPage />);
 const serverPage = () => parse(serverHtml());
@@ -107,6 +104,8 @@ describe("the page, before any JavaScript", () => {
       ["Questions", "#questions"],
       ["Open Thales", "/home"],
       ["Sign in", "/login"],
+      ["Privacy", "/privacy"],
+      ["Terms", "/terms"],
     ]);
     for (const id of ["features", "film", "questions"]) expect(page.querySelectorAll(`#${id}`)).toHaveLength(1);
     expect(page.querySelector("#film video")).not.toBeNull();
@@ -120,7 +119,7 @@ describe("the page, before any JavaScript", () => {
     const page = serverPage();
 
     expect(texts(page)).toEqual(texts(design.querySelector("#top")!));
-    expect(texts(page)).toHaveLength(28);
+    expect(texts(page)).toHaveLength(29);
     for (const note of ["Free, by invite. 18 and over.", "Choose a part to jump to it.", "Made by a student, for students."]) {
       expect(words(page.body)).toContain(note);
     }

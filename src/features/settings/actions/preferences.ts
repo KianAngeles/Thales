@@ -24,6 +24,7 @@ import {
   normalizeWeeklyGoalDays,
   normalizeWeekStart,
 } from "@/src/features/settings/domain/defaults";
+import { mayUseApp } from "@/src/features/legal/domain/agreement";
 import { writeAppearanceCookie } from "@/src/features/settings/server/appearance-cookie";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { isSupportedTimeZone } from "@/src/lib/time/zone";
@@ -33,14 +34,14 @@ import { isSupportedTimeZone } from "@/src/lib/time/zone";
 // stored zone is actually wrong, so it settles after one request and stays
 // quiet until the user travels.
 export async function syncTimeZoneAction(timeZone: string) {
-  // Returns rather than redirects when signed out. This is the one action the
+  // Returns rather than redirects when signed out or not agreed yet. This is the one action the
   // user never asks for — it fires from an effect — so a redirect here would
   // yank an anonymous visitor off whatever page they were reading. Every other
   // action is triggered deliberately, which is why redirecting is right there.
   const currentUser = await getCurrentUserState();
   const appUser = currentUser?.appUser;
 
-  if (!appUser) {
+  if (!appUser || !mayUseApp(appUser)) {
     return;
   }
 

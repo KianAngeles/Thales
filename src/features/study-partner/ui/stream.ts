@@ -1,4 +1,5 @@
-import { inviteOnlyMessage } from "@/src/features/auth/domain/notices";
+import { agreeFirstMessage, inviteOnlyMessage } from "@/src/features/auth/domain/notices";
+import { conversationNotFoundMessage } from "@/src/features/study-partner/domain/message";
 import type { QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import type { QuizOffer, ReplacedQuiz } from "@/src/features/study-partner/domain/quiz-offer";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
@@ -42,13 +43,16 @@ export type SendStudyPartnerMessageInput = {
   signal?: AbortSignal;
 };
 
-/** The request was refused because nobody is signed in, or onboarding is incomplete. */
+/** The request was refused, and signing in again is the way on. */
 export class StudyPartnerAuthError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "StudyPartnerAuthError";
   }
 }
+
+/** The chat was deleted while it was open. A message without it starts a new one. */
+export class StudyPartnerChatGoneError extends Error {}
 
 /** The daily AI allowance is spent. Carries the snapshot that says so. */
 export class StudyPartnerLimitError extends Error {
@@ -177,10 +181,10 @@ async function* postForEvents(
       throw new QuizOfferRefusedError(payload.message, payload);
     }
 
-    // A removed student is still signed in, so signing in again wouldn't help.
-    // The message is the server's own constant.
-    if (response.status === 403 && payload?.message === inviteOnlyMessage) {
-      throw new Error(inviteOnlyMessage);
+    // A removed student, or one who must agree to the terms, is still signed in,
+    // so signing in again wouldn't help. The messages are the server's own.
+    if (response.status === 403 && (payload?.message === inviteOnlyMessage || payload?.message === agreeFirstMessage)) {
+      throw new Error(payload.message);
     }
 
     // Typed rather than left to a string match on the message. This fires even
@@ -189,6 +193,10 @@ async function* postForEvents(
     // finds out.
     if (response.status === 401 || response.status === 403) {
       throw new StudyPartnerAuthError(payload?.message ?? "Sign in to continue.");
+    }
+
+    if (response.status === 404 && payload?.message === conversationNotFoundMessage) {
+      throw new StudyPartnerChatGoneError(payload.message);
     }
 
     // Typed for the same reason as the auth case: the composer disables

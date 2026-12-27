@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "./support/database";
 import { makePdf } from "./support/pdf";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 // A quiz asked for in chat is offered with its price, and only the button
 // makes it. The real route, loaders, quiz generation, meter and schema run
@@ -193,8 +194,31 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", fetchMock);
   await db.exec('TRUNCATE "User", "RateLimitBucket" CASCADE');
   for (const id of ["sam", "lee"]) {
-    await prisma.user.create({ data: { id, authUserId: `${id}-auth`, email: `${id}@example.test`, onboardingCompleted: true, timeZone: "UTC" } });
+    await prisma.user.create({ data: { id, authUserId: `${id}-auth`, email: `${id}@example.test`, onboardingCompleted: true, agreedVersion: AGREEMENT_VERSION, timeZone: "UTC" } });
   }
+});
+
+describe("an offer in the small window", () => {
+  const offered = async (hours: number) => {
+    await addDocument({ id: "doc" });
+    const offer = await offerFor("Quiz me on this", { documentId: "doc", surface: "WIDGET" });
+    await prisma.chatSession.update({ where: { id: offer.sessionId }, data: { updatedAt: new Date(Date.now() - hours * 3_600_000) } });
+    return offer;
+  };
+
+  it("makes nothing once the chat is past 24 hours, because the chat can be deleted at any moment", async () => {
+    const offer = await offered(25);
+
+    expect(await accept(offer.messageId, offer.credits)).toMatchObject({ status: 404, first: { message: OUT_OF_DATE, closed: true } });
+    await expectNothingRan();
+    expect(await spent()).toBe(0);
+  });
+
+  it("still makes the quiz before that", async () => {
+    const offer = await offered(23);
+
+    expect((await accept(offer.messageId, offer.credits)).of("quiz_created")).toBeTruthy();
+  });
 });
 
 describe("asking for a quiz", () => {

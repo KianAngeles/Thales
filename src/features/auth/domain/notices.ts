@@ -18,6 +18,10 @@ export type AuthNotice = {
 export const inviteOnlyMessage =
   "Thales is invite-only for now. Ask the person who shared it with you for an invite.";
 
+/** For a signed-in student whose open page is older than the terms they must agree to. */
+export const agreeFirstMessage =
+  "Agree to the terms to keep using Thales. Reload this page.";
+
 /**
  * Turns a `?notice=` value into something a person can read.
  *
@@ -52,6 +56,17 @@ export function getAuthNotice(notice?: string): AuthNotice | undefined {
       };
     case "invite-only":
       return { tone: "warning", message: inviteOnlyMessage };
+    case "terms-changed":
+      return {
+        tone: "warning",
+        message:
+          "The terms changed after you opened this page. Please read them and tick the boxes again.",
+      };
+    case "file-unavailable":
+      return {
+        tone: "warning",
+        message: "That PDF can't be opened right now. Try again in a moment.",
+      };
     case "account-deleted":
       return {
         tone: "success",

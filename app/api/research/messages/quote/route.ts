@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     return finalizeResponse(NextResponse.json({ message: "That project could not be found." }, { status: 404 }));
   }
   const prepared = await prepareAskAgain({
-    userId: appUser.id, displayName: appUser.displayName, projectId, projectTitle: project.title, sessionId, messageId, mode: mode as AskAgainMode,
+    userId: appUser.id, projectId, projectTitle: project.title, sessionId, messageId, mode: mode as AskAgainMode,
   });
   if (prepared.status === "no-sources") {
     return finalizeResponse(NextResponse.json({ message: "Add a source this project can read before asking again." }, { status: 409 }));

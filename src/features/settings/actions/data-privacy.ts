@@ -14,6 +14,7 @@ import {
 import { prisma } from "@/src/lib/db/client";
 import {
   getOptionalUser,
+  requireAppUser,
   requireOnboardedAppUser,
 } from "@/src/server/auth/session";
 import {
@@ -39,6 +40,8 @@ import { createLogger } from "@/src/lib/logger";
 // the result type, and the comparison live in `src/features/settings/domain/data-privacy.ts` and
 // are imported back here.
 const mistypedPhrase = "That confirmation did not match. Nothing was deleted.";
+/** The address the terms give for problems. */
+const contactAddress = "thales@kianangeles.dev";
 const logger = createLogger("settings.data-privacy");
 
 function accountDeletionPartialMessage(storageWarningCount: number) {
@@ -48,7 +51,7 @@ function accountDeletionPartialMessage(storageWarningCount: number) {
       } also could not be removed from storage.`
     : "";
 
-  return `Your account data was deleted, but the sign-in itself could not be removed.${storageDetail} Contact support to finish closing the account.`;
+  return `Your account data was deleted, but the sign-in itself could not be removed.${storageDetail} Contact support at ${contactAddress} to finish closing the account.`;
 }
 
 /** Double the default, as for deleting a project: a large library takes longer to cascade. */
@@ -209,12 +212,14 @@ export async function deleteStudyDataAction(
 
 /**
  * Deletes the account: the study data, the Prisma user, and the Supabase login.
+ * Works for a student who hasn't agreed to the terms, too.
  *
  * The order is deliberate, because the failure directions are not symmetric.
  *
  *   1. The database: `user.deleteMany`, which cascades every table — documents
  *      included — without treating a duplicate request as an error. Only upload
- *      passes stay, without their owner or file name, for the sweep.
+ *      passes stay, without their owner or file name, for the sweep. The
+ *      student's invite goes with it, in any letter case.
  *   2. The Supabase auth user, which needs the service role key.
  *   3. Storage through the admin client, after no live document row can point
  *      at an object being removed.
@@ -228,7 +233,7 @@ export async function deleteStudyDataAction(
 export async function deleteAccountAction(
   confirmation: string,
 ): Promise<DestructiveResult> {
-  const appUser = await requireOnboardedAppUser();
+  const appUser = await requireAppUser();
   const authUser = await getOptionalUser();
 
   if (!phraseMatches(confirmation, DELETE_ACCOUNT_PHRASE)) {
@@ -253,6 +258,8 @@ export async function deleteAccountAction(
       // The passes outlive the account, so the file's name goes from every one.
       await tx.pendingUpload.updateMany({ where: { userId: appUser.id }, data: { fileName: "" } });
       prepared = true;
+      // Compared exactly: in Prisma's case-insensitive search, _ and % match other emails too.
+      await tx.$executeRaw`DELETE FROM "InvitedEmail" WHERE lower("email") = ${appUser.email.trim().toLowerCase()}`;
       await tx.user.deleteMany({
         where: { id: appUser.id, authUserId: authUser.id },
       });

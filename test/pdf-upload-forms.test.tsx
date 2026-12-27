@@ -659,7 +659,7 @@ describe("Add PDF on a row", () => {
     const { uploads, upload } = useRowPdfUploads("p1", saved);
     return ["s1", "s2"].map((id) => (
       <div key={id} data-testid={id}>
-        <AddPdfButton title={id} upload={uploads.get(id)} disabled={false} onFile={(file) => upload(id, id, file)} />
+        <AddPdfButton title={id} describedBy="private" upload={uploads.get(id)} disabled={false} onFile={(file) => upload(id, id, file)} />
       </div>
     ));
   }
@@ -729,7 +729,7 @@ describe("Add PDF on a row", () => {
 describe("every form", () => {
   function OneRow() {
     const { uploads, upload } = useRowPdfUploads("p1", () => null);
-    return <AddPdfButton title="s1" upload={uploads.get("s1")} disabled={false} onFile={(file) => upload("s1", "s1", file)} />;
+    return <AddPdfButton describedBy="private" title="s1" upload={uploads.get("s1")} disabled={false} onFile={(file) => upload("s1", "s1", file)} />;
   }
   const project = { id: "p1", title: "Sleep", phaseLabel: "", sourceCount: 2, groundedCount: 2, sections: [] };
   const submitForm = () => {

@@ -19,6 +19,13 @@ const groups = [
       { name: "Sign in", href: "/login" },
     ],
   },
+  {
+    name: "The fine print",
+    links: [
+      { name: "Privacy", href: "/privacy" },
+      { name: "Terms", href: "/terms" },
+    ],
+  },
 ];
 
 export function LandingFooter() {

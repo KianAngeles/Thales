@@ -110,7 +110,7 @@ export async function signInAction(
   redirect(
     getPostAuthRedirect({
       next,
-      onboardingCompleted: syncResult.user.onboardingCompleted,
+      user: syncResult.user,
       fallback: await getStartPathForUser(syncResult.user.id),
     }),
   );
@@ -120,7 +120,8 @@ export async function signUpAction(
   _prevState: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
-  // Google is the only way in while Thales is invite-only.
+  // Email sign-up is off while Thales is invite-only: Google is the only way in.
+  // Update the privacy page before turning this on.
   if (isInviteOnly()) {
     return { message: inviteOnlyMessage };
   }
@@ -169,7 +170,7 @@ export async function signUpAction(
     redirect(
       getPostAuthRedirect({
         next,
-        onboardingCompleted: syncResult.user.onboardingCompleted,
+        user: syncResult.user,
         fallback: await getStartPathForUser(syncResult.user.id),
       }),
     );

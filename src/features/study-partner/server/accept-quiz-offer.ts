@@ -24,6 +24,7 @@ import { isUnwarned, readReplacedQuizzes } from "@/src/features/study-partner/se
 import {
   chatMessageQuizSelect,
   mostRecentMessageFirst,
+  notExpiredWidgetSession,
   toQuizChatAction,
 } from "@/src/features/study-partner/server/sessions";
 import { studySourceSize } from "@/src/features/usage/domain/estimates";
@@ -51,7 +52,9 @@ function findReply(userId: string, messageId: string) {
     where: {
       id: messageId,
       role: ChatMessageRole.ASSISTANT,
-      session: { userId, mode: { not: ChatSessionMode.RESEARCH } },
+      // An expired widget chat can be deleted while the quiz is written, which
+      // would throw the quiz away.
+      session: { userId, mode: { not: ChatSessionMode.RESEARCH }, ...notExpiredWidgetSession() },
     },
     select: {
       id: true,

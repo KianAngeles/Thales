@@ -16,6 +16,7 @@ import {
   type UnmarkedSourceRow,
 } from "@/src/features/research/domain/chat-section-card";
 import { OpenPaperLink } from "@/src/features/research/ui/open-paper-link";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import { AddPdfButton, DROP_TARGET_CLASS, useRowPdfDrop, type RowUpload } from "@/src/features/research/ui/row-pdf-upload";
 import type { ClaimSourceLabel } from "@/src/features/research/ui/claim-chip";
 import { SectionProse } from "@/src/features/research/ui/section-prose";
@@ -92,8 +93,8 @@ export type RowActions = {
 };
 
 /** The note under a row, then what the student can do about it. */
-function RowNote({ row, noteId, actions, indent }: {
-  row: CardSourceRow; noteId: string; actions: RowActions;
+function RowNote({ row, noteId, privateNoteId, actions, indent }: {
+  row: CardSourceRow; noteId: string; privateNoteId: string; actions: RowActions;
   /** Under a checkbox row: in line with the title. */
   indent: boolean;
 }) {
@@ -125,7 +126,7 @@ function RowNote({ row, noteId, actions, indent }: {
         {row.state === "no-text" ? (
           <>
             {row.url ? <OpenPaperLink url={row.url} title={row.title} /> : null}
-            <AddPdfButton title={row.title} upload={actions.uploads.get(row.id)} disabled={false}
+            <AddPdfButton title={row.title} describedBy={privateNoteId} upload={actions.uploads.get(row.id)} disabled={false}
               onFile={(file) => actions.upload(row, file)} />
           </>
         ) : null}
@@ -145,6 +146,7 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, ac
   actions: RowActions;
 }) {
   const ids = useId();
+  const privateNoteId = ids + "-private";
   const { dropTarget, dropProps } = useRowPdfDrop();
   if (picked.length === 0 && assigned.length === 0) return null;
   // A row with no full text takes a dropped PDF anywhere on it.
@@ -154,6 +156,7 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, ac
   return (
     <fieldset className="min-w-0 space-y-1" disabled={disabled}>
       <legend className="mb-1 text-meta font-medium text-faint">Using</legend>
+      {[...picked, ...assigned].some((row) => row.state === "no-text") ? <PrivateDetailsNote id={privateNoteId} /> : null}
       {picked.length > 0 ? (
         <ul className="divide-y divide-border">
           {picked.map((paper, index) => {
@@ -168,7 +171,7 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, ac
                     onChange={(event) => onToggle(paper.id, event.target.checked)} />
                   <span className="min-w-0 wrap-anywhere text-ui text-foreground">{paper.title}</span>
                 </label>
-                <RowNote indent row={paper} noteId={boxId + "-note"} actions={actions} />
+                <RowNote indent row={paper} noteId={boxId + "-note"} privateNoteId={privateNoteId} actions={actions} />
               </li>
             );
           })}
@@ -183,7 +186,7 @@ export function UsingPapers({ picked, assigned, isTicked, onToggle, disabled, ac
               return (
                 <li key={source.id} {...drop} className={className}>
                   <p className="wrap-anywhere text-ui text-muted">{source.title}</p>
-                  <RowNote indent={false} row={source} noteId={`${ids}-assigned-${index}`} actions={actions} />
+                  <RowNote indent={false} row={source} noteId={`${ids}-assigned-${index}`} privateNoteId={privateNoteId} actions={actions} />
                 </li>
               );
             })}

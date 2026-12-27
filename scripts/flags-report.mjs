@@ -9,6 +9,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { describeFailure, formatFlagsReport, parseDays } from "../src/features/research/domain/flags-report.mjs";
+import { databaseConnection } from "../src/lib/db/connection.mjs";
 
 const parsed = parseDays(process.argv.slice(2));
 if (parsed.error) {
@@ -17,7 +18,7 @@ if (parsed.error) {
 }
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+  adapter: new PrismaPg(databaseConnection(process.env.DATABASE_URL)),
 });
 
 async function main() {

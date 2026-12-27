@@ -196,7 +196,7 @@ describe("switches", () => {
 
 describe("destructive rows", () => {
   it("ask for typed confirmation before deleting anything", () => {
-    render(<DataPrivacyRows accountDeletionEnabled />);
+    render(<DataPrivacyRows accountDeletionEnabled needsNewInvite={false} />);
 
     const opener = screen.getByRole("button", { name: "Delete account" });
     // Amber: the warning style, used only for actions like this one.
@@ -216,7 +216,7 @@ describe("destructive rows", () => {
   });
 
   it("do the same for clearing chats", () => {
-    render(<DataPrivacyRows accountDeletionEnabled />);
+    render(<DataPrivacyRows accountDeletionEnabled needsNewInvite={false} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear chats" }));
     expect(screen.getByRole("dialog", { name: "Clear chat history?" })).toBeTruthy();
@@ -243,10 +243,10 @@ describe("relabelled options keep their stored values", () => {
 
 describe("the Data & privacy section text", () => {
   it("says flagged replies are kept and when they are deleted", () => {
-    render(<DataPrivacySection accountDeletionEnabled storageUsedBytes={0} />);
+    render(<DataPrivacySection accountDeletionEnabled needsNewInvite={false} storageUsedBytes={0} />);
     expect(
       screen.getByText(
-        "Your documents and everything made from them are private to this account. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",
+        "Other students can't see your documents. The AI services receive what they need to answer, and Google may read it. If you flag a chat reply, that reply, your question and your note are kept so Thales can learn from mistakes; they're deleted with the chat or your account. Deleting can't be undone.",
       ),
     ).toBeTruthy();
   });

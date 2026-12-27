@@ -18,7 +18,7 @@ import { promptCharBudget } from "@/src/lib/ai/token-budget";
  * or the project has no paper it can read.
  */
 export async function readResearchMessagePrice(input: {
-  user: { id: string; displayName: string | null };
+  user: { id: string };
   project: { id: string; title: string };
   /** The open chat, already read for the page. Null for a new one. */
   chat: Pick<ProjectChatThread, "recent"> | null;
@@ -57,7 +57,7 @@ export async function readResearchMessagePrice(input: {
 
   // Planned for an empty message, which leaves the most room for papers.
   const plan = await planResearchChat({
-    userId: user.id, displayName: user.displayName, message: "", context, historyFor,
+    userId: user.id, message: "", context, historyFor,
   });
   if (plan.sent === plan.full) return chatMessagePrice({ provider, historyChars: history, document });
 

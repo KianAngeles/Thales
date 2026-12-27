@@ -1,10 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getAllowedAppUser, isInviteOnly } from "@/src/server/auth/access";
 import { getGoogleAuthState } from "@/src/server/auth/google-config";
-import {
-  applyResponseCookies,
-  createRouteHandlerSupabaseClient,
-} from "@/src/lib/supabase/route-handler";
+import { requireApiUser } from "@/src/server/guards/require-api-user";
 
 // Attaching Google to an account that already exists, which is a different
 // thing from signing in with it. `signInWithOAuth` in ../route.ts starts a new
@@ -28,27 +24,13 @@ export async function GET(request: NextRequest) {
     return back("google-unavailable");
   }
 
-  const response = NextResponse.next({ request });
-  const supabase = createRouteHandlerSupabaseClient(request, response);
+  const auth = await requireApiUser(request, { mode: "redirect", next: "/settings" });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return NextResponse.redirect(new URL("/login?next=/settings", request.url));
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  // This route reads the session itself, so the API guard's refusal isn't here.
-  if (isInviteOnly()) {
-    const { appUser, refused } = await getAllowedAppUser(user);
-
-    if (!appUser) {
-      const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("notice", refused ? "invite-only" : "google-link-review");
-      return applyResponseCookies(response, NextResponse.redirect(loginUrl));
-    }
-  }
+  const { finalizeResponse, supabase } = auth;
 
   const callbackUrl = new URL("/api/auth/callback", request.url);
   // The notice rides back on `next` because the callback is shared with plain
@@ -67,8 +49,8 @@ export async function GET(request: NextRequest) {
     // The most likely cause by far is manual linking being switched off for the
     // Supabase project, which is a console setting rather than anything this
     // code can fix or detect in advance.
-    return applyResponseCookies(response, back("google-link-unavailable"));
+    return finalizeResponse(back("google-link-unavailable"));
   }
 
-  return applyResponseCookies(response, NextResponse.redirect(data.url));
+  return finalizeResponse(NextResponse.redirect(data.url));
 }

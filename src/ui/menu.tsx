@@ -340,6 +340,8 @@ type MenuItemProps = {
   disabled?: boolean;
   type?: "button" | "submit";
   className?: string;
+  /** The id of text that says more, such as a line in the menu's header. */
+  describedBy?: string;
 };
 
 export function MenuItem({
@@ -349,6 +351,7 @@ export function MenuItem({
   disabled = false,
   type = "button",
   className,
+  describedBy,
 }: MenuItemProps) {
   return (
     <button
@@ -356,6 +359,7 @@ export function MenuItem({
       role="menuitem"
       onClick={onSelect}
       disabled={disabled}
+      aria-describedby={describedBy}
       className={[
         "flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-disabled",
         tone === "danger"

@@ -51,6 +51,8 @@ async function buildExport(userId: string) {
         timeZone: true,
         onboardingCompleted: true,
         onboardingCompletedAt: true,
+        agreedVersion: true,
+        agreedAt: true,
         createdAt: true,
       },
     }),
@@ -177,6 +179,7 @@ export async function GET(request: NextRequest) {
   const auth = await requireApiUser(request, {
     mode: "redirect",
     next: "/settings",
+    beforeAgreeing: true,
   });
 
   if (!auth.ok) {

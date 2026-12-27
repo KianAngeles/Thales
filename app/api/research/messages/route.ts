@@ -171,7 +171,7 @@ async function hasRealQuestion(sessionId: string, replyId: string) {
 }
 
 type ReplyInput = {
-  appUser: { id: string; timeZone: string | null; displayName: string | null };
+  appUser: { id: string; timeZone: string | null };
   finalizeResponse: (response: NextResponse) => NextResponse;
   projectId: string;
   scope: ReturnType<typeof projectChatScope>;
@@ -314,7 +314,6 @@ async function runMeteredReply(input: ReplyInput) {
             grounding: RESEARCH_CHAT_GROUNDING,
             checkCompletion: true,
             skipReformat: true,
-            displayName: appUser.displayName ?? undefined,
           })) {
             if (event.type === "meta") {
               replyProvider = event.provider;
@@ -514,7 +513,7 @@ export async function POST(request: NextRequest) {
     // Every read first (the papers are chosen for the re-asked question), then
     // the answers in their order: no readable sources, no provider, no reply.
     const prepared = await prepareAskAgain({
-      userId: appUser.id, displayName: appUser.displayName, projectId, projectTitle: project.title, sessionId: sessionId!, messageId: askAgainMessageId,
+      userId: appUser.id, projectId, projectTitle: project.title, sessionId: sessionId!, messageId: askAgainMessageId,
       mode: askAll ? "all" : "flag",
     });
     if (prepared.status === "no-sources") {
@@ -694,7 +693,7 @@ export async function POST(request: NextRequest) {
   if (!isAnyChatProviderConfigured()) return finalizeResponse(noProviderResponse());
 
   const plan = await planResearchChat({
-    userId: appUser.id, displayName: appUser.displayName, message, context,
+    userId: appUser.id, message, context,
     historyFor: await buildResearchHistory(appUser.id, earlierMessages),
   });
   const { sent } = plan;

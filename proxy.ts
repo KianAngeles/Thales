@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isAuthRequiredPath } from "@/src/server/auth/redirects";
+import { isAuthRequiredPath, requestedPathHeader } from "@/src/server/auth/redirects";
 import { applyResponseCookies } from "@/src/lib/supabase/route-handler";
 import { supabaseAnonKey, supabaseUrl } from "@/src/lib/config/public-env";
 import {
@@ -20,6 +20,7 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
+  requestHeaders.set(requestedPathHeader, request.nextUrl.pathname + request.nextUrl.search);
 
   let response = NextResponse.next({
     request: { headers: requestHeaders },

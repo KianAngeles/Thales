@@ -58,7 +58,7 @@ const questions = [
   {
     question: "Who can see my documents?",
     answer:
-      "Other students can’t. The free AI services do receive the text they need to answer, and Google may use it to improve its products, so don’t upload anything confidential.",
+      "Other students can’t. Kian, who runs Thales, can open the database, but only does it to fix problems. The free AI services receive the text they need to answer, and people at Google may read it, so don’t upload anything confidential.",
   },
   {
     question: "Can I use it for my thesis?",

@@ -39,6 +39,13 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "4mb",
     },
   },
+  // The server reads these while it runs, so they must be deployed too.
+  outputFileTracingIncludes: {
+    // Every page and route can open a database connection.
+    "/*": ["./certs/supabase-ca.crt"],
+    "/privacy": ["./docs/legal/privacy.md"],
+    "/terms": ["./docs/legal/terms.md"],
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

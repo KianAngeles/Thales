@@ -69,6 +69,14 @@ request.
 They are not interchangeable: `session.ts` redirects, and the guard returns a
 response you hand back.
 
+**Nobody uses the app before agreeing to the current terms.** `mayUseApp` in
+`features/legal/domain/agreement.ts` decides, and both guards ask it. Besides
+agreeing itself, only three things work without it: downloading your data,
+opening your own PDFs, and deleting the account. Only for these are there a
+lighter guard, `requireAppUser`, and the route guard's `beforeAgreeing` option.
+Everything else uses the full guards. `test/agreement-gate.test.ts` lists the
+exceptions and fails when a new one appears.
+
 **Every `/api` route must call the guard.** `proxy.ts`'s matcher deliberately
 excludes `/api`, and the onboarding check needs Prisma, which the proxy has no
 business reaching. The exceptions are the sign-in routes, the health check, and the two
@@ -170,6 +178,32 @@ seconds. A connection whose query timed out is closed, never reused: it could
 still be inside a transaction. None of this limits an AI call: those run between queries, with no
 connection held. The query limit is kept by the app. A `statement_timeout`
 would be a session setting, which the pooler can pass on to another server.
+
+**Every connection is encrypted and checked.** The server must show a
+certificate that Supabase signed, for the name in the address, or nothing is
+sent to it. `lib/db/connection.mjs` decides this for the app, the scripts and
+Prisma's command line, so open every new connection through it. Nothing in the
+address or the environment can loosen it. The only exception is a database on
+this computer: `localhost`, `127.x.x.x`, `::1` or a local socket. The app and
+the scripts ignore encryption settings in a local address, so a local database
+that demands encryption needs `PGSSLMODE` set.
+
+A refused connection logs `[database] The database connection was refused` with
+the reason: the certificate, the name, or no encryption.
+
+**When the certificate changes:** `certs/supabase-ca.crt` is Supabase's public
+root certificate, not a secret, and lasts until April 2031. If Supabase replaces
+it, download the new one from the project's database settings, save it over that
+file, run `npx prisma migrate status` to check it, and deploy. Until then the app
+can't reach its database. Never turn the check off to get it back.
+
+Prisma Studio reads its certificates from Node, so start it with
+`NODE_EXTRA_CA_CERTS=certs/supabase-ca.crt` set. Without it, Studio is refused.
+
+The app and the scripts trust only Supabase's certificate. Prisma's commands
+also accept a publicly trusted one for the exact name. A Prisma command given
+`--url` skips the check in `prisma.config.ts`, so don't use it with a remote
+database. Prisma's own output can show the server's name.
 
 ## Rate limiting
 

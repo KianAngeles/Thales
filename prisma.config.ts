@@ -2,22 +2,7 @@
 // npm install --save-dev prisma dotenv
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
-
-function getPrismaDatasourceUrl() {
-  const directUrl = process.env["DIRECT_URL"];
-
-  if (directUrl) {
-    const url = new URL(directUrl);
-
-    if (!url.searchParams.has("sslmode")) {
-      url.searchParams.set("sslmode", "require");
-    }
-
-    return url.toString();
-  }
-
-  return process.env["DATABASE_URL"];
-}
+import { prismaAddress } from "./src/lib/db/connection.mjs";
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
@@ -25,6 +10,6 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    url: getPrismaDatasourceUrl(),
+    url: prismaAddress(process.env["DIRECT_URL"] || process.env["DATABASE_URL"]),
   },
 });

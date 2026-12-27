@@ -19,10 +19,11 @@ vi.mock("@/src/server/auth/users", () => ({
 
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
 import { getOptionalUser, resolveAppShellViewer } from "@/src/server/auth/session";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 describe("workspace session verification", () => {
   const authUser = { id: "account-b", email: "account-b@example.test" };
-  const appUser = { id: "workspace-b", onboardingCompleted: true };
+  const appUser = { id: "workspace-b", onboardingCompleted: true, agreedVersion: AGREEMENT_VERSION };
   const fetchAuth = vi.fn<typeof fetch>();
 
   beforeEach(() => {

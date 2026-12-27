@@ -22,6 +22,11 @@ export function isOwnerEmail(email: string | null | undefined): boolean {
   return Boolean(env.ownerEmail) && email?.trim().toLowerCase() === env.ownerEmail;
 }
 
+/** Whether someone with this email can only get in with an invite. */
+export function needsInvite(email: string): boolean {
+  return isInviteOnly() && !isOwnerEmail(email);
+}
+
 /** Throws when the list can't be read, so a failure never lets anyone in. */
 export async function mayUseThales(email: string): Promise<boolean> {
   if (!isInviteOnly()) return true;

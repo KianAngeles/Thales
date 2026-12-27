@@ -16,6 +16,7 @@ import {
   addUploadedSourceAction,
   type SourceFormState,
 } from "@/src/features/research/actions/sources";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import {
   UploadProgress,
   usePdfUpload,
@@ -302,6 +303,7 @@ function UploadSourceForm({
 }) {
   const inputId = useId();
   const headingId = useId();
+  const privateNoteId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileNames, setFileNames] = useState<string[]>([]);
   const tooMany = fileNames.length > maxAtOnce;
@@ -386,6 +388,7 @@ function UploadSourceForm({
             ref={inputRef}
             id={inputId}
             aria-labelledby={headingId}
+            aria-describedby={privateNoteId}
             type="file"
             name="file"
             accept="application/pdf"
@@ -431,6 +434,8 @@ function UploadSourceForm({
             </span>
           </label>
         </div>
+
+        <PrivateDetailsNote id={privateNoteId} />
       </div>
 
       {fileNames.length > 0 ? (

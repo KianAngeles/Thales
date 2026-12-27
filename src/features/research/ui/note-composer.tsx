@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useId, useState } from "react";
 import { ResearchNoteKind } from "@prisma/client";
+import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import {
   createNoteAction,
   type NoteFormState,
@@ -51,6 +52,7 @@ export function NoteComposer({
     {},
   );
 
+  const privateNoteId = useId();
   const [kind, setKind] = useState<ResearchNoteKind>(
     quote ? ResearchNoteKind.QUOTE : ResearchNoteKind.IDEA,
   );
@@ -116,11 +118,14 @@ export function NoteComposer({
             maxLength={NOTE_CONTENT_MAX_LENGTH}
             rows={6}
             required
+            aria-describedby={privateNoteId}
           />
           {state.fieldErrors?.content ? (
             <span className="text-ui text-warning">{state.fieldErrors.content}</span>
           ) : null}
         </label>
+
+        <PrivateDetailsNote id={privateNoteId} />
 
         <label className="block space-y-2">
           <span className="text-label font-medium text-faint">

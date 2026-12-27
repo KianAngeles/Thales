@@ -45,6 +45,7 @@ import {
   signInAction,
   signUpAction,
 } from "@/src/features/auth/actions/auth";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 function credentials(email: string, password = "valid-password") {
   const formData = new FormData();
@@ -72,7 +73,7 @@ describe("authentication actions", () => {
     });
     mocks.syncAppUserFromAuth.mockResolvedValue({
       status: "synced",
-      user: { id: "user-1", onboardingCompleted: true },
+      user: { id: "user-1", onboardingCompleted: true, agreedVersion: AGREEMENT_VERSION },
     });
     mocks.getStartPathForUser.mockResolvedValue("/dashboard");
   });

@@ -7,6 +7,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "./support/database";
 import { makePdf } from "./support/pdf";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 
 // Every server action and API route that takes an id, called for real by a
 // student the id does not belong to, against the real schema in memory. Only
@@ -88,7 +89,7 @@ async function seed(who: string) {
     })),
   });
 
-  await prisma.user.create({ data: { id: userId, authUserId: `${who}-auth`, email: `${who}@example.test`, onboardingCompleted: true, timeZone: "UTC" } });
+  await prisma.user.create({ data: { id: userId, authUserId: `${who}-auth`, email: `${who}@example.test`, onboardingCompleted: true, agreedVersion: AGREEMENT_VERSION, timeZone: "UTC" } });
   await prisma.collection.create({ data: { id: id("collection"), name: text, userId } });
   await prisma.pendingUpload.create({ data: { id: id("pass"), userId, storagePath: `${who}-auth/documents/pass.pdf`, fileName: `${text}.pdf`, declaredSize: 9 } });
   await prisma.document.create({ data: {
