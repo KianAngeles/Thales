@@ -79,11 +79,14 @@ const schema = z.object({
 }).transform((values) => {
   if (values.geminiScannedReserve < values.geminiDailyRequests) return values;
 
-  // Nothing would be left for ordinary work, and either number could be the wrong one.
+  // Nothing would be left for ordinary work. The day's number stands, so a day
+  // set low by hand can't turn into the much higher default.
+  const geminiScannedReserve = GEMINI_SCANNED_RESERVE < values.geminiDailyRequests ? GEMINI_SCANNED_RESERVE : 0;
+
   console.error(
-    `[env] GEMINI_SCANNED_RESERVE must be lower than GEMINI_DAILY_REQUESTS. Using ${GEMINI_SCANNED_RESERVE} and ${GEMINI_DAILY_REQUESTS}.`,
+    `[env] GEMINI_SCANNED_RESERVE must be lower than GEMINI_DAILY_REQUESTS (${values.geminiDailyRequests}). Using ${geminiScannedReserve}.`,
   );
-  return { ...values, geminiDailyRequests: GEMINI_DAILY_REQUESTS, geminiScannedReserve: GEMINI_SCANNED_RESERVE };
+  return { ...values, geminiScannedReserve };
 });
 
 const parsed = schema.safeParse({

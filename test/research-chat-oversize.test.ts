@@ -363,6 +363,20 @@ describe("3. nobody can take the request", () => {
     nothingHappened();
   });
 
+  it("says to try again, not that it's too large, when Google's count can't be read", async () => {
+    mocks.thread.mockReturnValue(longThread(11_000));
+    mocks.googleAi.mockRejectedValue(new Error("no answer"));
+    const sent = await send({ message: `${WHOLE_PROJECT} ${fill("detail", 3_800)}` });
+    const quoted = await quote();
+    const asked = await send({ intent: "ask-all", messageId: "a5", quotedCredits: 500 });
+
+    for (const response of [sent, quoted, asked]) {
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ message: "Thales is busy right now. Nothing was saved. Please come back in a little while." });
+    }
+    nothingHappened();
+  });
+
   it("says so rather than dropping a paper the student named", async () => {
     const names = ALL.map((_, i) => `Author${i}`).join(", ");
     const response = await send({ message: `Compare ${names}` });

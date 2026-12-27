@@ -149,15 +149,15 @@ describe("one paper", () => {
     expect(new FormData(entry.form!).get("quotedCredits")).toBe(String(price()));
   });
 
-  it("names the credits and the Gemini request before reading a PDF", async () => {
+  it("names the credits and the Google AI request before reading a PDF", async () => {
     await showSource("s7");
-    await click("Let Gemini read the PDF");
-    const dialog = screen.getByRole("dialog");
+    await click("Let Google AI read the PDF");
+    const dialog = screen.getByRole("dialog", { name: "Spend a Google AI request?" });
 
     expect(dialog.textContent).toContain("This will spend one of your Google AI requests for today");
     expect(dialog.textContent).toContain(`up to ${price()} credits`);
     expectNothingRan();
-    await click(`Read it with Gemini · up to ${price()} credits`);
+    await click(`Read it with Google AI · up to ${price()} credits`);
     expect(save).toHaveBeenCalledOnce();
   });
 

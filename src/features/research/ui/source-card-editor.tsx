@@ -214,7 +214,7 @@ export function SourceCardPanel({
               size="sm"
               disabled={generatingDirect}
             >
-              {generatingDirect ? "Reading the PDF..." : "Let Gemini read the PDF"}
+              {generatingDirect ? "Reading the PDF..." : "Let Google AI read the PDF"}
             </Button>
           </form>
         ) : null}
@@ -223,7 +223,7 @@ export function SourceCardPanel({
       <Dialog
         open={confirming}
         onClose={() => setConfirmDismissed(true)}
-        title="Spend a Gemini request?"
+        title="Spend a Google AI request?"
       >
         <p className="text-ui leading-7 text-muted">{directState.message}</p>
 
@@ -245,7 +245,7 @@ export function SourceCardPanel({
           </Button>
           <PricedSubmitButton
             form={direct}
-            label="Read it with Gemini"
+            label="Read it with Google AI"
             pendingLabel="Reading the PDF..."
             size="md"
             creditsLeft={usage?.remainingCredits}

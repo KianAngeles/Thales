@@ -27,7 +27,10 @@ export type ResearchChatPlan = {
   smaller: () => ResearchChatRequest[];
   /** What the providers open to this student can be sent. Null when none can take even the fewest papers. */
   sent: ResearchChatRequest | null;
-  /** Planned without Gemini only because its count couldn't be read, so a price can't be named from it. */
+  /**
+   * Planned without Gemini only because its count couldn't be read. A price can't
+   * be named from it, and nothing to send doesn't mean the request is too large.
+   */
   countUnread: boolean;
 };
 

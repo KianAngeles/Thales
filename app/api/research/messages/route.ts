@@ -44,7 +44,7 @@ import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { planResearchChat, RESEARCH_CHAT_GROUNDING, type ResearchChatPlan, type ResearchChatRequest } from "@/src/features/research/server/chat-request";
-import { aiNotSetUp, ProviderChainError } from "@/src/lib/ai/provider-errors";
+import { AI_BUSY, aiNotSetUp, ProviderChainError } from "@/src/lib/ai/provider-errors";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
@@ -90,6 +90,11 @@ function noProviderResponse() {
 // Before anything is saved or metered, so the question goes back to the composer.
 function tooLargeResponse() {
   return NextResponse.json({ message: researchReplyTooLarge }, { status: 413 });
+}
+
+// Google's count couldn't be read, so whether its AI could take the request isn't known.
+function busyResponse() {
+  return NextResponse.json({ message: AI_BUSY }, { status: 503 });
 }
 
 function encodeLine(payload: Record<string, unknown>) {
@@ -527,6 +532,7 @@ export async function POST(request: NextRequest) {
       return finalizeResponse(NextResponse.json({ message: "That reply could not be found." }, { status: 404 }));
     }
     if (prepared.status === "too-large") return finalizeResponse(tooLargeResponse());
+    if (prepared.status === "busy") return finalizeResponse(busyResponse());
     // Message only: a 409 carrying `quote` reads to the client as a new price.
     if (prepared.status === "nothing-more") {
       return finalizeResponse(NextResponse.json({ message: nothingMoreMessage(prepared.given, prepared.available) }, { status: 409 }));
@@ -700,7 +706,7 @@ export async function POST(request: NextRequest) {
     historyFor: await buildResearchHistory(appUser.id, earlierMessages),
   });
   const { sent } = plan;
-  if (!sent) return finalizeResponse(tooLargeResponse());
+  if (!sent) return finalizeResponse(plan.countUnread ? busyResponse() : tooLargeResponse());
 
   return runMeteredReply({
     appUser, finalizeResponse, projectId, scope, plan: { ...plan, sent },

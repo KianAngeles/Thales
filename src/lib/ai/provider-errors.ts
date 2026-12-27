@@ -276,11 +276,13 @@ export function aiNotSetUp(tag: string, keys = "GEMINI_API_KEY, GROQ_API_KEY, or
   });
 }
 
+export const AI_BUSY = "Thales is busy right now. Nothing was saved. Please come back in a little while.";
+
 const LONG_WAIT_SECONDS = 90 * 60;
 
 function busyMessage(waitSeconds: number | null) {
   if (waitSeconds === null) {
-    return "Thales is busy right now. Nothing was saved. Please come back in a little while.";
+    return AI_BUSY;
   }
 
   // Rounded up: a student who comes back early is only refused again.

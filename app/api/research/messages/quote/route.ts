@@ -5,7 +5,7 @@ import { nothingMoreMessage, prepareAskAgain, type AskAgainMode } from "@/src/fe
 import { isAnyChatProviderConfigured } from "@/src/features/study-partner/server/chain";
 import { researchReplyTooLarge } from "@/src/features/research/domain/chat-reply";
 import { readOwnedProject } from "@/src/features/research/server/projects";
-import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
+import { AI_BUSY, aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 const QUOTE_MODES: readonly AskAgainMode[] = ["flag", "all"];
 
@@ -67,6 +67,9 @@ export async function POST(request: NextRequest) {
   }
   if (prepared.status === "too-large") {
     return finalizeResponse(NextResponse.json({ message: researchReplyTooLarge }, { status: 413 }));
+  }
+  if (prepared.status === "busy") {
+    return finalizeResponse(NextResponse.json({ message: AI_BUSY }, { status: 503 }));
   }
   if (prepared.status === "nothing-more") {
     return finalizeResponse(NextResponse.json({ message: nothingMoreMessage(prepared.given, prepared.available) }, { status: 409 }));

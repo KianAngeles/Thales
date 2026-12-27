@@ -160,7 +160,7 @@ export async function generateSourceCardAction(
     // to discover it.
     return {
       message:
-        "No text could be read from this source, so there is nothing to build a card from. Gemini can read the PDF directly — that option is on this source, and it states what it costs.",
+        "No text could be read from this source, so there is nothing to build a card from. Google AI can read the PDF directly — that option is on this source, and it states what it costs.",
     };
   }
 
@@ -242,7 +242,7 @@ export async function generateSourceCardFromPdfAction(
   if (source.document.extractionStatus === DocumentExtractionStatus.READY) {
     return {
       message:
-        "This PDF extracted cleanly, so its card can be built from text without spending a Gemini request. Use the ordinary card action.",
+        "This PDF extracted cleanly, so its card can be built from text without spending a Google AI request. Use the ordinary card action.",
     };
   }
 
@@ -304,7 +304,7 @@ export async function generateSourceCardFromPdfAction(
     return {
       message: getErrorMessage(
         error,
-        "Gemini could not read this PDF. Nothing was saved.",
+        "Google AI could not read this PDF. Nothing was saved.",
       ),
     };
   }

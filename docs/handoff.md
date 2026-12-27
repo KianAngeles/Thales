@@ -46,7 +46,8 @@ Optional limits on Google's free AI, whole numbers: `GEMINI_DAILY_REQUESTS` (18,
 for everyone together), `GEMINI_STUDENT_REQUESTS` (5, for each student) and
 `GEMINI_SCANNED_RESERVE` (4, the day's last ones, only for scanned PDFs). A
 wrong value is logged and the default is used. The reserve must be lower than
-the day, or both go back to their defaults.
+the day. If it isn't, that is logged and only the reserve is lowered: to its
+default if that is below the day, else to 0.
 
 OpenRouter has no default model. It is used, and offered in Settings, only when
 one of its two model settings is set; if only one is, it does both jobs.

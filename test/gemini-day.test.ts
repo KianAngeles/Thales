@@ -138,14 +138,15 @@ describe("a reserve that leaves nothing for ordinary work", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it.each([
-    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "6" }, [18, 5, 4], 1],
-    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "10", GEMINI_STUDENT_REQUESTS: "3" }, [18, 3, 4], 1],
-    // Against the default of the one that isn't set.
-    [{ GEMINI_DAILY_REQUESTS: "3" }, [18, 5, 4], 1],
+    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "6" }, [6, 5, 4], 1],
+    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "10", GEMINI_STUDENT_REQUESTS: "3" }, [6, 3, 4], 1],
+    // The default reserve doesn't fit this day either.
+    [{ GEMINI_DAILY_REQUESTS: "3" }, [3, 5, 0], 1],
+    [{ GEMINI_DAILY_REQUESTS: "4", GEMINI_SCANNED_RESERVE: "9" }, [4, 5, 0], 1],
     [{ GEMINI_SCANNED_RESERVE: "18" }, [18, 5, 4], 1],
     [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "5" }, [6, 5, 5], 0],
     [{ GEMINI_DAILY_REQUESTS: "1", GEMINI_SCANNED_RESERVE: "0" }, [1, 5, 0], 0],
-  ])("puts both back to their defaults, and logs it: %j", async (values, expected, logged) => {
+  ])("is lowered, never the day, and logged when it has to be: %j", async (values, expected, logged) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await loadSettings(values)).toEqual(expected);
     expect(log).toHaveBeenCalledTimes(logged);
