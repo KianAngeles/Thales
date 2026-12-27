@@ -90,6 +90,7 @@ function rowSize(row: {
   summary: { content: string } | null;
   extractedText: string | null;
   extractionStatus: DocumentExtractionStatus;
+  pageCount: number | null;
   fileSizeBytes: number | null;
   storageBucket: string | null;
   storagePath: string | null;

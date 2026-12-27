@@ -371,7 +371,9 @@ export async function POST(request: NextRequest) {
   const estimate = estimateChatTurn({
     message,
     history,
-    document: documentContext,
+    // This message may have just read the PDF and counted its pages. The line
+    // beside the box was priced before that, so this message is too.
+    document: documentContext && { ...documentContext, pageCount: attachedDocument?.pageCount },
     navigation,
   });
 

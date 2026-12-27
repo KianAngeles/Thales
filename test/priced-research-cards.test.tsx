@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // its PDF, and every missing one at once. The chat's two ways of reading papers
 // call the same batch action.
 
-const mocks = vi.hoisted(() => ({ file: { mimeType: "application/pdf", dataBase64: "AAAA" } as object | null, credits: 0 }));
+const mocks = vi.hoisted(() => ({ file: { mimeType: "application/pdf", dataBase64: "AAAA" } as object | null, credits: 0, pageCount: undefined as number | undefined }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -22,7 +22,7 @@ vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
 vi.mock("@/src/lib/db/client", async () => ({ prisma: (await import("./support/priced-research")).prisma }));
 vi.mock("@/src/lib/supabase/server", () => ({ createServerSupabaseClient: async () => ({}) }));
 vi.mock("@/src/features/documents/server/grounding", async (original) => ({
-  ...(await original<object>()), buildDocumentGroundingContext: async () => ({ file: mocks.file }),
+  ...(await original<object>()), buildDocumentGroundingContext: async () => ({ file: mocks.file, pageCount: mocks.pageCount }),
 }));
 vi.mock("@/src/server/auth/session", () => ({ requireOnboardedAppUser: async () => ({ id: "owner", timeZone: "UTC" }) }));
 vi.mock("@/src/features/settings/server/read", () => ({
@@ -34,7 +34,7 @@ vi.mock("@/src/features/usage/server/period", async () => (await import("./suppo
 // The one constant price, raised by a test to stand for a deploy that changed it.
 vi.mock("@/src/features/research/server/source-card-cost", async (original) => {
   const { sourceCardEstimate } = await original<typeof import("@/src/features/research/server/source-card-cost")>();
-  return { sourceCardEstimate: () => ({ ...sourceCardEstimate(), credits: sourceCardEstimate().credits + mocks.credits }) };
+  return { sourceCardEstimate: (pdf?: never) => ({ ...sourceCardEstimate(pdf), credits: sourceCardEstimate(pdf).credits + mocks.credits }) };
 });
 
 import ResearchSourcePage from "@/app/(app)/research/[projectId]/sources/[sourceId]/page";
@@ -45,6 +45,7 @@ import { cardVersion } from "@/src/features/research/domain/source-card";
 import { sourceCardEstimate } from "@/src/features/research/server/source-card-cost";
 import { BatchCardButton } from "@/src/features/research/ui/batch-card-button";
 import { ChatPapersReading } from "@/src/features/research/ui/chat-papers-reading";
+import { estimateUsage } from "@/src/features/usage/domain/credits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 import { UsageProvider } from "@/src/features/usage/ui/usage-context";
 import { answers, ledger, provider, resetPricedResearch, rows, save, scannedSource, unreadSource } from "./support/priced-research";
@@ -84,6 +85,7 @@ beforeEach(() => {
   for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
   resetPricedResearch();
   mocks.credits = 0;
+  mocks.pageCount = undefined;
   mocks.file = { mimeType: "application/pdf", dataBase64: "AAAA" };
   provider.answer = answers.card;
   rows.sources = [...rows.sources, unreadSource(5), unreadSource(6), scannedSource(7)];
@@ -179,6 +181,40 @@ describe("one paper", () => {
     expect(entry.disabled).toBe(true);
     expect(document.getElementById(entry.getAttribute("aria-describedby")!)!.textContent)
       .toBe(`This needs up to ${price()} credits and you have ${price() - 1} left today.`);
+  });
+});
+
+describe("a card read from the PDF itself", () => {
+  const file = { id: "d7", extractionStatus: "INSUFFICIENT", extractedText: null, storageBucket: "documents", storagePath: "sam/7.pdf", fileSizeBytes: 900_000 };
+  const setPdf = (extra: { pageCount: number | null; fileSizeBytes?: number }) => {
+    rows.sources = rows.sources.map((row) => (row.id === "s7" ? { ...row, document: { ...file, ...extra } } : row));
+  };
+  const pdfPrice = (pages: number) => estimateUsage({
+    provider: "GEMINI", promptChars: 1_200 + pages * 520 * 4, maxOutputTokens: 4_096, signals: { hasPdf: true, documentCount: 0 },
+  }).credits;
+
+  it.each([["counted", 141, 141], ["guessed from the size", null, 20]])("costs what its pages cost, shown and held: %s", async (_, pageCount, pages) => {
+    setPdf({ pageCount });
+    await showSource("s7", 5_000);
+    await click("Let Google AI read the PDF");
+    expect(screen.getByRole("dialog").textContent).toContain(`It also uses up to ${pdfPrice(pages)} credits.`);
+    await click(`Read it with Google AI · up to ${pdfPrice(pages)} credits`);
+
+    expect(pdfPrice(pages)).toBeGreaterThan(price());
+    expect(ledger.reserve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ estimatedCredits: pdfPrice(pages) }));
+  });
+
+  it("runs nothing when the pages were counted after the price was shown and it costs more now", async () => {
+    setPdf({ pageCount: 141 });
+    expect(await press("from its PDF", String(pdfPrice(20)))).toEqual({ message: CHANGED, quote: pdfPrice(141) });
+    expectNothingRan();
+  });
+
+  it("uses the pages counted while the file was fetched for this press", async () => {
+    setPdf({ pageCount: null });
+    mocks.pageCount = 141;
+    expect(await press("from its PDF", String(pdfPrice(20)))).toEqual({ message: CHANGED, quote: pdfPrice(141) });
+    expectNothingRan();
   });
 });
 

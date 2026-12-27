@@ -29,6 +29,8 @@ export type AiDocumentContext = {
   hasPdfSource: boolean;
   /** Raw PDF bytes, only ever sent to Gemini. */
   file?: { mimeType: string; dataBase64: string } | undefined;
+  /** The PDF's saved page count, for its price. Without one, its size gives a guess. */
+  pageCount?: number | null;
   extractionStatus: DocumentExtractionStatus;
   extractedText: string;
   /**

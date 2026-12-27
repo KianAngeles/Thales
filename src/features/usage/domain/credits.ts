@@ -56,10 +56,16 @@ export function estimateTokensFromChars(chars: number) {
   return Math.ceil(Math.max(0, chars) / CHARS_PER_TOKEN);
 }
 
+/** The pages every price of a PDF uses: the saved count, or else a guess. */
 export function estimatePdfPages(input: {
+  pageCount?: number | null | undefined;
   fileSizeBytes?: number | null;
   extractionCharCount?: number | null;
 }) {
+  if (input.pageCount && input.pageCount > 0) {
+    return input.pageCount;
+  }
+
   if (input.extractionCharCount && input.extractionCharCount > 0) {
     // ~1,800 characters of body text per page is a closer read on a study
     // PDF than its byte size, which is dominated by embedded fonts and

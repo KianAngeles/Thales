@@ -262,13 +262,13 @@ describe("asking for a quiz", () => {
   });
 
   it("reads a PDF that was never read before, so the number is right", async () => {
-    mocks.pdf = makePdf({ text: words(60) });
+    mocks.pdf = makePdf({ text: words(20), pages: 3 });
     await addDocument({
       id: "doc", content: "", sourceType: "PDF", storageBucket: "documents", storagePath: "sam/doc.pdf", fileSizeBytes: mocks.pdf.length,
     });
     const offer = await offerFor("Quiz me", { documentId: "doc" });
 
-    expect((await prisma.document.findUniqueOrThrow({ where: { id: "doc" } })).extractionStatus).toBe("READY");
+    expect(await prisma.document.findUniqueOrThrow({ where: { id: "doc" } })).toMatchObject({ extractionStatus: "READY", pageCount: 3 });
     expect(offer.questions).toBeLessThan(10);
     expect(offer.credits).toBe(await pagePrice("doc", offer.questions));
     expect((await accept(offer.messageId, offer.credits)).of("quiz_created")).toBeTruthy();
@@ -952,10 +952,28 @@ describe("after a reload", () => {
     findDocuments.mockRestore();
   });
 
-  it("prices a scanned PDF as the document page does", async () => {
+  it("asks again when the pages were counted after the offer and it costs more now, and never charges more than shown", async () => {
     mocks.pdf = makePdf();
     await addDocument({
       id: "doc", content: "", sourceType: "PDF", storageBucket: "documents", storagePath: "sam/doc.pdf", fileSizeBytes: mocks.pdf.length,
+      extractionStatus: "INSUFFICIENT" satisfies DocumentExtractionStatus,
+    });
+    const offer = await offerFor("Quiz me", { documentId: "doc" });
+    await prisma.document.update({ where: { id: "doc" }, data: { pageCount: 60 } });
+    const refused = await accept(offer.messageId, offer.credits);
+    const price = await pagePrice("doc");
+
+    expect(price).toBeGreaterThan(offer.credits);
+    expect(refused).toMatchObject({ status: 409, first: { quote: price } });
+    expect(await entries()).toEqual([]);
+    expect((await accept(offer.messageId, price)).of("quiz_created")).toBeTruthy();
+    expect((await entries())[0]).toMatchObject({ estimatedCredits: price });
+  });
+
+  it.each([null, 33])("prices a scanned PDF as the document page does (pages counted: %s)", async (pageCount) => {
+    mocks.pdf = makePdf();
+    await addDocument({
+      id: "doc", content: "", sourceType: "PDF", storageBucket: "documents", storagePath: "sam/doc.pdf", fileSizeBytes: mocks.pdf.length, pageCount,
       extractionStatus: "INSUFFICIENT" satisfies DocumentExtractionStatus,
     });
     const offer = await offerFor("Quiz me", { documentId: "doc" });

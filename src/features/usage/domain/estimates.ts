@@ -109,24 +109,33 @@ function documentChars(document: AiDocumentContext | null | undefined) {
 
   return textChars({
     ...document,
-    pdfPages: document.file ? base64PdfPages(document.file.dataBase64.length) : 0,
+    pdfPages: document.file
+      ? base64PdfPages(document.file.dataBase64.length, document.pageCount)
+      : 0,
   });
 }
 
-function base64PdfPages(base64Length: number) {
-  // Base64 carries three bytes in every four characters.
+function base64PdfPages(base64Length: number, pageCount: number | null | undefined) {
   return estimatePdfPages({
+    pageCount,
+    // Base64 carries three bytes in every four characters.
     fileSizeBytes: Math.floor((base64Length * 3) / 4),
   });
 }
 
-/** The PDF's pages from its stored size, as `documentChars` counts them from the file. */
-function storedPdfPages(hasPdf: boolean, fileSizeBytes: number | null) {
-  // The server counts pages from the padded base64 it holds, so the length of
-  // that is worked out here rather than using the file size as it is.
-  return hasPdf && fileSizeBytes
-    ? base64PdfPages(Math.ceil(fileSizeBytes / 3) * 4)
-    : 0;
+/** What a document's row says about its PDF. */
+export type StoredPdf = {
+  hasPdf: boolean;
+  /** Null while nobody has counted them: the size then gives a guess. */
+  pageCount: number | null;
+  fileSizeBytes: number | null;
+};
+
+/** The PDF's pages from its row, as `documentChars` gets them with the file in hand. */
+function storedPdfPages({ hasPdf, pageCount, fileSizeBytes }: StoredPdf) {
+  // The server guesses from the padded base64 it holds, so the length of that
+  // is worked out here rather than using the file size as it is.
+  return hasPdf ? base64PdfPages(Math.ceil((fileSizeBytes ?? 0) / 3) * 4, pageCount) : 0;
 }
 
 /** What a document adds to a chat message. */
@@ -138,14 +147,12 @@ export function chatDocumentSize(document: AiDocumentContext): ChatDocumentSize 
  * The same size from the lengths of a stored row, so a list of documents can
  * be priced without loading their text.
  */
-export function storedChatDocumentSize(row: {
+export function storedChatDocumentSize(row: StoredPdf & {
   title: number;
   notes: number;
   summary: number;
   extractedText: number;
   extractionStatus: DocumentExtractionStatus;
-  fileSizeBytes: number | null;
-  hasPdf: boolean;
 }): ChatDocumentSize {
   // The first message reads a PDF nobody has read yet, before the hold. How
   // much it finds isn't known here, so this counts the most it can send.
@@ -157,7 +164,7 @@ export function storedChatDocumentSize(row: {
       notes: { length: row.notes },
       summary: { length: row.summary },
       extractedText: { length: unread ? maxGroundingChars : row.extractedText },
-      pdfPages: storedPdfPages(row.hasPdf, row.fileSizeBytes),
+      pdfPages: storedPdfPages(row),
     }),
     hasPdf: row.hasPdf,
   };
@@ -214,10 +221,13 @@ export function estimateGeneration(input: {
   documents: Array<AiDocumentContext | null | undefined>;
   structured: boolean;
   quizIntent?: QuizIntent | null | undefined;
+  /** A whole PDF sent by itself, priced from its row. */
+  pdf?: StoredPdf | undefined;
 }): UsageEstimate {
   const promptChars = input.documents.reduce(
     (total, document) => total + documentChars(document),
-    generationPromptOverheadChars,
+    generationPromptOverheadChars +
+      (input.pdf ? storedPdfPages(input.pdf) * TOKENS_PER_PDF_PAGE * CHARS_PER_TOKEN : 0),
   );
 
   return estimateUsage({
@@ -227,7 +237,7 @@ export function estimateGeneration(input: {
     // As above: `groundingChars` has already priced each document's PDF or its
     // extraction, whichever is larger.
     signals: {
-      hasPdf: input.documents.some((document) => document?.hasPdfSource),
+      hasPdf: Boolean(input.pdf?.hasPdf) || input.documents.some((document) => document?.hasPdfSource),
       documentCount: input.documents.length,
       requestedItems: input.quizIntent?.questionCount,
       maxRequestedItems: MAX_QUIZ_QUESTIONS,
@@ -306,17 +316,15 @@ export function studySourceSize(
  * downloading the PDF. It has to agree with `studySourceSize` on the context
  * the server builds, or the price would change between page and click.
  */
-export function storedSourceSize(record: {
+export function storedSourceSize(record: StoredPdf & {
   title: string;
   content: string;
   summary: string | null;
   extractedText: string | null;
   extractionStatus: DocumentExtractionStatus;
-  fileSizeBytes: number | null;
-  hasPdf: boolean;
 }): StudySourceSize {
   const extractedText = record.extractedText ?? "";
-  const pdfPages = storedPdfPages(record.hasPdf, record.fileSizeBytes);
+  const pdfPages = storedPdfPages(record);
 
   return {
     promptChars:

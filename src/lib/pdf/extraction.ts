@@ -2,6 +2,7 @@ import "server-only";
 
 import { DocumentExtractionStatus } from "@prisma/client";
 import { getDocumentProxy } from "unpdf";
+import { toPageCount } from "@/src/lib/pdf/page-count";
 
 // unpdf bundles a pdf.js build that calls Math.sumPrecise in seventeen places
 // and omits the guard the stock pdfjs-dist build and the worker in /public
@@ -370,6 +371,19 @@ function renderPage(lines: Line[], typography: DocumentTypography) {
   }
 
   return merged.join("\n\n");
+}
+
+/** Only the page count, for a PDF whose text isn't needed. Null when it can't be opened. */
+export async function countPdfPages(data: Uint8Array): Promise<number | null> {
+  try {
+    const pdf = await loadPdfWithinDeadline(data, Date.now() + maxPdfExtractionMs);
+    const { numPages } = pdf;
+
+    await pdf.loadingTask.destroy().catch(() => {});
+    return toPageCount(numPages);
+  } catch {
+    return null;
+  }
 }
 
 export async function extractPdfMarkdown(

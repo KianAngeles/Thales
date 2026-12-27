@@ -69,9 +69,7 @@ export type SourceCardFormState = {
 /**
  * The cost of a card, for the hold placed before it is generated.
  *
- * One structured generation over one paper's text. `documents: []` because
- * the estimator's document shape describes a study document, and the paper is
- * already inside the prompt this builds.
+ * One structured generation over one paper's text, or over its whole PDF.
  */
 const cardEstimate = sourceCardEstimate;
 
@@ -250,9 +248,17 @@ export async function generateSourceCardFromPdfAction(
     return { message: OLD_PAGE_MESSAGE };
   }
 
-  const estimate = cardEstimate();
+  const { document } = source;
+  const priceFor = (pageCount: number | null) =>
+    cardEstimate({
+      hasPdf: Boolean(document.storageBucket && document.storagePath),
+      pageCount,
+      fileSizeBytes: document.fileSizeBytes,
+    });
 
   if (formData.get("confirmed") !== "true") {
+    const estimate = priceFor(document.pageCount);
+
     return {
       confirmationRequired: true,
       quote: estimate.credits,
@@ -261,18 +267,17 @@ export async function generateSourceCardFromPdfAction(
     };
   }
 
-  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
-    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
-  }
-
   const project = await readOwnedProject(appUser.id, source.projectId);
 
   try {
     const supabase = await createServerSupabaseClient();
-    const grounding = await buildDocumentGroundingContext(
-      source.document,
-      supabase,
-    );
+    const grounding = await buildDocumentGroundingContext(document, supabase);
+    // Fetching the PDF can be what counts its pages.
+    const estimate = priceFor(grounding.pageCount ?? document.pageCount);
+
+    if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+      return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+    }
 
     // Bound to a const rather than read off `grounding` inside the metered
     // callback: the narrowing from this check does not survive the closure,

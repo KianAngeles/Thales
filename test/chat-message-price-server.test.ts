@@ -128,6 +128,14 @@ describe("Study Partner", () => {
       mocks.pdf = new Uint8Array(900_001);
       return { ...pdf, fileSizeBytes: 900_001, extractedText: "short", extractionStatus: "READY" };
     },
+    "a big scan whose pages were counted": () => {
+      mocks.pdf = new Uint8Array(900_001);
+      return { ...pdf, fileSizeBytes: 900_001, extractionStatus: "INSUFFICIENT", pageCount: 3 };
+    },
+    "a small file with many counted pages": () => {
+      mocks.pdf = new Uint8Array(900_001);
+      return { ...pdf, fileSizeBytes: 900_001, extractedText: "short", extractionStatus: "READY", pageCount: 141 };
+    },
   };
 
   async function addDocument({ summaryText, ...data }: Case, userId = "sam", id = "doc") {
@@ -214,6 +222,20 @@ describe("Study Partner", () => {
     expect(messagePricing.navigationChars).toBeGreaterThan(1_000);
     expect(estimateSizedChatTurn({ message: worst, historyChars, ...messagePricing }))
       .toEqual(await hold("study-partner", { message: worst, sessionId: "chat", documentId: documentId ?? "", surface: "WIDGET" }));
+  });
+
+  it("prices a counted PDF by its pages in the small window and beside the document, as the turn holds", async () => {
+    await addDocument(cases["a small file with many counted pages"]!());
+    const { default: DocumentPage } = await import("@/app/(app)/documents/[documentId]/page");
+    const page = JSON.stringify(await DocumentPage({ params: Promise.resolve({ documentId: "doc" }), searchParams: Promise.resolve({}) }), (key, value) => (key === "_owner" ? undefined : value));
+    const { estimateSizedChatTurn } = await import("@/src/features/usage/domain/chat-message-price");
+    const { messagePricing } = await smallWindow("doc");
+    const chars = "Sleep".length + 141 * 520 * 4;
+
+    expect(messagePricing.document).toEqual({ chars, hasPdf: true });
+    expect(page).toContain(JSON.stringify({ chars, hasPdf: true }));
+    expect(estimateSizedChatTurn({ message: worst, historyChars: 0, ...messagePricing }))
+      .toEqual(await hold("study-partner", { message: worst, documentId: "doc", surface: "WIDGET" }));
   });
 
   it("sends the small window nothing without an AI, or about another student's document", async () => {

@@ -4,6 +4,7 @@ import { DocumentExtractionStatus } from "@prisma/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StudyPartnerDocumentContext } from "@/src/features/study-partner/server/chain";
 import { extractPdfMarkdown } from "@/src/lib/pdf/extraction";
+import { toPageCount } from "@/src/lib/pdf/page-count";
 import { prisma } from "@/src/lib/db/client";
 
 // Shared by the streaming route and the server action so both build the
@@ -20,6 +21,7 @@ export const documentGroundingSelect = {
   fileMimeType: true,
   extractedText: true,
   extractionStatus: true,
+  pageCount: true,
   summary: {
     select: {
       content: true,
@@ -37,12 +39,13 @@ type DocumentGroundingRecord = {
   fileMimeType: string | null;
   extractedText: string | null;
   extractionStatus: DocumentExtractionStatus;
+  pageCount: number | null;
   summary: { content: string } | null;
 };
 
 type ExtractionRecord = Pick<
   DocumentGroundingRecord,
-  "id" | "storageBucket" | "storagePath" | "extractedText" | "extractionStatus"
+  "id" | "storageBucket" | "storagePath" | "extractedText" | "extractionStatus" | "pageCount"
 >;
 
 /**
@@ -58,8 +61,13 @@ export async function resolveDocumentExtraction(
   document: ExtractionRecord,
   supabase: SupabaseClient,
   knownBytes?: Uint8Array,
-): Promise<{ extractionStatus: DocumentExtractionStatus; extractedText: string }> {
+): Promise<{
+  extractionStatus: DocumentExtractionStatus;
+  extractedText: string;
+  pageCount: number | null;
+}> {
   const stored = {
+    pageCount: document.pageCount,
     extractionStatus: document.extractionStatus,
     extractedText: document.extractedText ?? "",
   };
@@ -87,6 +95,7 @@ export async function resolveDocumentExtraction(
   }
 
   const extraction = await extractPdfMarkdown(bytes);
+  const pageCount = toPageCount(extraction.pageCount);
 
   await prisma.document
     .update({
@@ -96,6 +105,9 @@ export async function resolveDocumentExtraction(
         extractionStatus: extraction.status,
         extractionCharCount: extraction.charCount,
         extractedAt: new Date(),
+        // Left out when this reading couldn't count them, so a count saved
+        // earlier stays.
+        ...(pageCount !== null && { pageCount }),
       },
     })
     .catch(() => {
@@ -105,6 +117,7 @@ export async function resolveDocumentExtraction(
   return {
     extractionStatus: extraction.status,
     extractedText: extraction.markdown,
+    pageCount: pageCount ?? stored.pageCount,
   };
 }
 
@@ -132,7 +145,7 @@ export async function buildDocumentGroundingContext(
     }
   }
 
-  const { extractionStatus, extractedText } = await resolveDocumentExtraction(
+  const { extractionStatus, extractedText, pageCount } = await resolveDocumentExtraction(
     document,
     supabase,
     bytes,
@@ -145,6 +158,7 @@ export async function buildDocumentGroundingContext(
     fileName: document.originalFileName,
     hasPdfSource,
     file,
+    pageCount,
     extractionStatus,
     extractedText,
   };

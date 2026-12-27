@@ -53,7 +53,7 @@ const note = {
   // Far longer than a real title, so that leaving it out changes the price.
   id: "doc", title: words(300), content: words(2_000), sourceType: "TEXT", ingestionStatus: "READY",
   storageBucket: null as string | null, storagePath: null as string | null,
-  originalFileName: null as string | null, fileMimeType: null as string | null, fileSizeBytes: null as number | null,
+  originalFileName: null as string | null, fileMimeType: null as string | null, fileSizeBytes: null as number | null, pageCount: null as number | null,
   extractedText: null as string | null, extractionStatus: DocumentExtractionStatus.PENDING as DocumentExtractionStatus,
   createdAt: at, updatedAt: at, collectionId: null, collection: null,
   summary: null as { id: string; content: string } | null,
@@ -113,6 +113,8 @@ describe.each([
   // Without its bucket the file can't be read, so the server prices the text.
   ["a PDF whose bucket is missing", { ...pdf, storageBucket: null }],
   ["a PDF whose text can't be read", { ...pdf, extractedText: null, extractionStatus: DocumentExtractionStatus.INSUFFICIENT }],
+  ["a PDF whose pages were counted", { ...pdf, pageCount: 141 }],
+  ["a big scan of a few pages", { ...pdf, extractedText: null, extractionStatus: DocumentExtractionStatus.INSUFFICIENT, pageCount: 2 }],
 ])("the price of %s", (_, row) => {
   it("is the server's own, for a quiz and for cards", async () => {
     const size = await serverSize(row);
@@ -132,6 +134,7 @@ it("would differ if the page left out any part of a stored PDF", async () => {
   expect(await price({ ...pdf, storageBucket: null })).not.toBe(whole);
   expect(await price({ ...pdf, summary: null })).not.toBe(whole);
   expect(await price({ ...pdf, extractedText: null })).not.toBe(whole);
+  expect(await price({ ...pdf, pageCount: 141 })).not.toBe(whole);
 });
 
 describe("a document with a deck and a quiz", () => {
@@ -168,12 +171,13 @@ describe("a document with a deck and a quiz", () => {
     expect(shown("Replace flashcards")).toEqual(studySetPrices(await serverSize(full), "flashcards"));
   });
 
-  it("shows the sum of its parts on Regenerate everything", async () => {
-    await show(full, "summary");
+  it.each([null, 141])("shows the sum of its parts on Regenerate everything (pages counted: %s)", async (pageCount) => {
+    const counted = { ...full, pageCount };
+    await show(counted, "summary");
     fireEvent.click(screen.getByRole("button", { name: "More document actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Regenerate everything" }));
 
-    const total = regenerateAllPrice(await serverSize(full), { summary: true, flashcards: 8, quiz: 12 });
+    const total = regenerateAllPrice(await serverSize(counted), { summary: true, flashcards: 8, quiz: 12 });
     expect(screen.getByRole("button", { name: `Regenerate everything · up to ${total.toLocaleString("en-US")} credits` })).toBeTruthy();
   });
 });

@@ -59,8 +59,8 @@ describe("a hold covers what is actually sent", () => {
       structured: true,
     });
 
-    // 200,000 chars is 50,000 tokens on its own. The PDF is ~89 pages at 258
-    // tokens each, so anything near 50,000 means the text was counted too.
+    // 200,000 chars is 50,000 tokens on its own. The PDF is guessed at 67 pages
+    // at 520 tokens each, so anything near 50,000 means the text was counted too.
     expect(estimate.inputTokens).toBeLessThan(40_000);
   });
 

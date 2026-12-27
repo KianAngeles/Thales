@@ -117,6 +117,7 @@ export default async function DocumentDetailPage(props: {
     summary: summary?.content ?? null,
     extractedText: document.extractedText,
     extractionStatus: document.extractionStatus,
+    pageCount: document.pageCount,
     fileSizeBytes: document.fileSizeBytes,
     hasPdf: Boolean(document.storageBucket && document.storagePath),
   });
@@ -127,6 +128,7 @@ export default async function DocumentDetailPage(props: {
     summary: summary?.content.length ?? 0,
     extractedText: document.extractedText?.length ?? 0,
     extractionStatus: document.extractionStatus,
+    pageCount: document.pageCount,
     fileSizeBytes: document.fileSizeBytes,
     hasPdf: Boolean(document.storageBucket && document.storagePath),
   });

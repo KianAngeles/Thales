@@ -35,11 +35,12 @@ export async function readChatDocumentSizes(
       summary: number;
       extractedText: number;
       extractionStatus: DocumentExtractionStatus;
+      pageCount: number | null;
       fileSizeBytes: number | null;
       hasPdf: boolean;
     }>
   >`
-    SELECT d."id", d."extractionStatus", d."fileSizeBytes",
+    SELECT d."id", d."extractionStatus", d."pageCount", d."fileSizeBytes",
       coalesce(d."storageBucket", '') <> '' AND coalesce(d."storagePath", '') <> '' AS "hasPdf",
       ${textLength(Prisma.sql`d."title"`)} AS "title",
       ${textLength(Prisma.sql`d."content"`)} AS "notes",

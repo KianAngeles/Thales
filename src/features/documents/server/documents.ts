@@ -138,6 +138,8 @@ const documentDetailSelect = {
   extractionStatus: true,
   // The Original tab shows the text the models read.
   extractedText: true,
+  // For the prices on the page.
+  pageCount: true,
   summary: {
     select: summarySelect,
   },

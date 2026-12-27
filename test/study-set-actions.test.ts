@@ -135,6 +135,7 @@ type Row = {
   originalFileName: string | null;
   fileMimeType: string | null;
   fileSizeBytes: number | null;
+  pageCount: number | null;
   extractedText: string | null;
   extractionStatus: DocumentExtractionStatus;
   ingestionStatus: string;
@@ -153,6 +154,7 @@ const row = (overrides: Partial<Row> = {}): Row => ({
   originalFileName: null,
   fileMimeType: null,
   fileSizeBytes: null,
+  pageCount: null,
   extractedText: null,
   extractionStatus: DocumentExtractionStatus.PENDING,
   ingestionStatus: "READY",
@@ -909,6 +911,9 @@ describe("the page and the server see the same size", () => {
     })],
     ["a scanned PDF", row({
       ...pdf, content: "", fileSizeBytes: 450_000, extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
+    })],
+    ["a PDF whose pages were counted", row({
+      ...pdf, content: "", fileSizeBytes: 450_000, pageCount: 141, extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
     })],
   ])("for %s", async (_, document) => {
     mocks.download.mockResolvedValue({

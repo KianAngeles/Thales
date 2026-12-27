@@ -1776,6 +1776,20 @@ Also watch the share of rows with `tokensMeasured: false`. That is the accuracy
 metric for the whole system; if it climbs, a provider has stopped returning
 usage and the bar is drifting toward guesswork.
 
+**PDF pages.** A PDF is priced at 520 tokens a page (`TOKENS_PER_PDF_PAGE`),
+from `Document.pageCount`. The server saves the count when it opens the file;
+without one, `estimatePdfPages` guesses from the file size. PDFs added before 28
+December 2026 have none until this fills them in:
+
+```
+npm run save:page-counts             # reads only, prints numbers only
+npm run save:page-counts -- --write  # fills in empty counts
+```
+
+Look at the first before running the second. Stopping it is safe: run it again
+for the rest. It needs the dev packages, since vitest's Vite loads the app's own
+price rules.
+
 Key modules:
 
 | File                                    | Role                                                  |

@@ -91,6 +91,7 @@ describe("a collection's words", () => {
     storagePath: null,
     extractedText: null,
     extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
+    pageCount: null,
     summary: null,
     ...overrides,
   });
@@ -212,6 +213,7 @@ describe("the page's price equals the server's", () => {
     extractedText: "x".repeat(40_000),
     extractionStatus: DocumentExtractionStatus.READY,
     fileSizeBytes: bytes,
+    pageCount: null as number | null,
     hasPdf: true,
   };
 
@@ -227,6 +229,12 @@ describe("the page's price equals the server's", () => {
 
   it("for a PDF", () => {
     expectSame(record, context(bytes));
+  });
+
+  it.each([1, 20, 141])("for a PDF of %i counted pages, whatever its size", (pageCount) => {
+    expectSame({ ...record, pageCount }, { ...context(bytes), pageCount });
+    expect(storedSourceSize({ ...record, extractedText: null, pageCount, fileSizeBytes: 1 }).promptChars)
+      .toBe(storedSourceSize({ ...record, extractedText: null, pageCount, fileSizeBytes: 20_000_000 }).promptChars);
   });
 
   it("for a PDF whose size rounds up a page only once base64-padded", () => {
@@ -282,8 +290,8 @@ describe("the count is charged once", () => {
   });
 
   it("prices a 10-page PDF", () => {
-    expect(studySetPrices(size, "flashcards")).toEqual({ 10: 53, 20: 75, 30: 96 });
-    expect(studySetPrices(size, "quiz")).toEqual({ 10: 83, 20: 135, 30: 187 });
+    expect(studySetPrices(size, "flashcards")).toEqual({ 10: 84, 20: 106, 30: 129 });
+    expect(studySetPrices(size, "quiz")).toEqual({ 10: 115, 20: 169, 30: 223 });
   });
 });
 

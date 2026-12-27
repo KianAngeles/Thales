@@ -21,12 +21,12 @@ export const OUTPUT_WEIGHT = 4;
 export const CHARS_PER_TOKEN = 4;
 
 /**
- * Gemini bills an inlined PDF per page at a flat rate rather than by its
- * extracted text, so page count is what the estimate has to work from.
+ * Gemini counts an inlined PDF by its pages, not by its text: 520 tokens each
+ * is what Google reported on 2026-12-27, for text and scanned pages alike.
  */
-export const TOKENS_PER_PDF_PAGE = 258;
+export const TOKENS_PER_PDF_PAGE = 520;
 
-/** Rough bytes per page, for sizing a PDF we have not extracted text from. */
+/** Rough bytes per page, for a PDF whose pages nobody has counted. */
 export const PDF_BYTES_PER_PAGE = 45_000;
 
 /**

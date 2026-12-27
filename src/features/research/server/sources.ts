@@ -88,6 +88,8 @@ const sourceDetailSelect = {
     select: {
       ...documentGroundingSelect,
       extractionCharCount: true,
+      // Only to price a card read from the whole PDF.
+      fileSizeBytes: true,
     },
   },
 } as const;
