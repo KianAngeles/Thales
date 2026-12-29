@@ -15,7 +15,7 @@
 - Settings, read once in `src/lib/config/env.ts`, whole numbers, with these defaults: `GEMINI_DAILY_REQUESTS=450`, `GEMINI_STUDENT_REQUESTS=60`, `GEMINI_SCANNED_RESERVE=30` (changed 2026-12-28; Task 1 was built with 18, 5 and 4). A wrong value falls back to the default and logs it. Don't edit `.env`.
 - Google's day is the date in `America/Los_Angeles`, daylight saving included.
 - Every request to Gemini claims first, retries too. A claim that fails sends nothing. A claim is never given back.
-- Charges, prices shown first, free failures and the credits themselves work as today, except the two changes in Task 2A and the price per page in Task 3.
+- Charges, prices shown first, free failures and the credits themselves work as today, except the two changes in Task 2A, the price per page in Task 3, and ordinary chat messages (added 2026-12-29): each holds the price the server works out for that exact message, and is never charged above it. The line under the box stays a guide.
 - New tables get the same locks as the others: row security on, no grants for `anon` and `authenticated`.
 - Students read "Google AI", not "Gemini", in the new sentences. Copy, exact:
   - Settings and the usage panel: `Google AI: 3 of your 60 used today. Thales has 417 left for everyone.` The numbers come from the settings; the 30 kept ones aren't in "left for everyone".

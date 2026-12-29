@@ -174,30 +174,6 @@ export async function sweepExpiredReservations(userId: string) {
 }
 
 /**
- * Takes the hold, or refuses.
- *
- * One statement, so two requests arriving together cannot both pass a check
- * only one of them has room for. Returning no row is the refusal.
- */
-export async function reserveCredits(input: {
-  periodId: string;
-  credits: number;
-}): Promise<OpenPeriod | null> {
-  const rows = await prisma.$queryRaw<OpenPeriod[]>(Prisma.sql`
-    UPDATE "UsagePeriod"
-       SET "reservedCredits" = "reservedCredits" + ${input.credits},
-           "updatedAt" = now()
-     WHERE "id" = ${input.periodId}
-       AND "spentCredits" + "reservedCredits" + ${input.credits} <= "allowanceCredits"
-    RETURNING "id", "dayKey", "periodEnd", "allowanceCredits",
-              "geminiRequestAllowance", "spentCredits", "reservedCredits",
-              "geminiRequests"
-  `);
-
-  return rows[0] ?? null;
-}
-
-/**
  * Takes a hold and creates the row that owns it in one database statement.
  *
  * The CTE is the compensation strategy: PostgreSQL rolls the UPDATE back if
@@ -207,9 +183,8 @@ export async function reserveCredits(input: {
  * row without an interactive transaction or session lock. The dependent,
  * materialized reservation CTE reads clock_timestamp() only after that update
  * returns, so time spent waiting for the period-row lock does not consume TTL.
- */
-/**
- * Takes the hold, or returns null.
+ *
+ * Returns null when the credits left don't cover the hold.
  *
  * **Credits are the only refusal condition, and `resolveLimitReason` in
  * `server/meter.ts` depends on that.** It tells the student why by reading a

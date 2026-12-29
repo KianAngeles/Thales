@@ -29,6 +29,8 @@ Google's free AI allows 500 requests a day, 15 a minute and 250,000 tokens a min
 
 **Real page counts.** Saved when a PDF is added and used for every price, at 520 tokens a page: what Google reported on 2026-12-27 for text and scanned pages alike (258 was the old model's number). A PDF without a count is still guessed from its size.
 
+**Chat charges** (added 2026-12-29). Each ordinary message in Study Partner, the small window and project chat holds a price worked out on the server for that exact message. The charge never goes above it; Thales covers the rest. The line under the box stays a guide.
+
 **"Regenerate everything"** runs as up to three separate jobs from the open page, with one price shown first, as today: `2 of 3: flashcards`. What's done stays if a later one fails or the page is closed, and only finished ones are charged.
 
 **Time.** Every AI job has 4 minutes in total. When the time is nearly up, no other AI is tried, and the job ends as failed and free.
