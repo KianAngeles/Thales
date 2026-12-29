@@ -6,6 +6,7 @@ import {
   type SummaryEditFormState,
 } from "@/src/features/documents/actions/summaries";
 import { RegeneratingNote, useRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
+import { useReportPending } from "@/src/ui/app/pending-actions";
 import { Button } from "@/src/ui/button";
 import { Textarea } from "@/src/ui/textarea";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
@@ -32,6 +33,7 @@ export function SummaryEditor({
     SummaryEditFormState,
     FormData
   >(updateSummaryAction, {});
+  useReportPending(pending);
   const [editing, setEditing] = useOpenUntilSaved(state);
   // The summary the student started from, once they typed something. A refresh
   // leaves typed text alone, so a newer summary would otherwise go unseen.

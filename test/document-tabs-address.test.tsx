@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { RedirectBoundary } from "next/dist/client/components/redirect-boundary";
+import { getRedirectError } from "next/dist/client/components/redirect";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ saveNotes: vi.fn() }));
+vi.mock("@/src/features/documents/actions/documents", () => ({ updateDocumentAction: mocks.saveNotes }));
+
 import { DocumentTabs, DocumentWorkspace } from "@/src/features/documents/ui/detail/document-workspace";
+import { UpdateDocumentForm } from "@/src/features/documents/ui/update-document-form";
 
 // Next only learns of a new address from a replaceState call without its own
 // mark in the state. A call with it is ignored, and the next router.refresh()
@@ -50,4 +58,47 @@ it("tells the router about the open tab, and keeps what was opened as it was", (
 
   fireEvent.click(screen.getByRole("tab", { name: "Summary" }));
   expect(replace).toHaveBeenLastCalledWith(null, "", expect.objectContaining({ search: "?notice=updated" }));
+});
+
+it("leaves the address alone after an action that went to another one, even with a tab opened meanwhile", async () => {
+  window.history.replaceState({ __NA: true }, "", "/documents/doc");
+  const replace = vi.spyOn(window.history, "replaceState");
+  let fail: (reason: unknown) => void = () => {};
+  mocks.saveNotes.mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+  const tabs = [{ value: "original" as const, label: "Original" }, { value: "quiz" as const, label: "Quiz" }];
+  render(
+    <AppRouterContext.Provider value={{} as never}>
+      <RedirectBoundary>
+        <DocumentWorkspace
+          initialView="original"
+          tabs={tabs}
+          header={<DocumentTabs items={tabs} />}
+          aside={null}
+          panels={{
+            summary: null,
+            original: <UpdateDocumentForm document={{ id: "doc", title: "Biology", content: "Notes", storagePath: null, originalFileName: null, collectionId: null }} collections={[]} />,
+            flashcards: null,
+            quiz: "The quiz",
+          }}
+        />
+      </RedirectBoundary>
+    </AppRouterContext.Provider>,
+  );
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+  fireEvent.click(screen.getByRole("tab", { name: "Quiz" }));
+  expect(window.location.search).toBe("?view=quiz");
+
+  // Next goes to the new address itself, and draws the page again from scratch.
+  await act(async () => {
+    window.history.replaceState({ __NA: true }, "", "/documents/doc?view=original&notice=updated");
+    fail(Object.assign(getRedirectError("/documents/doc?view=original&notice=updated", "push" as never), { handled: true }));
+  });
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+
+  expect(screen.getByRole("tab", { name: "Original" }).getAttribute("aria-selected")).toBe("true");
+  expect(window.location.search).toBe("?view=original&notice=updated");
+  expect(replace.mock.calls.filter(([state]) => state === null)).toEqual([]);
+  // Nothing counts as running any more.
+  fireEvent.click(screen.getByRole("tab", { name: "Quiz" }));
+  expect(replace).toHaveBeenLastCalledWith(null, "", expect.objectContaining({ search: "?view=quiz&notice=updated" }));
 });

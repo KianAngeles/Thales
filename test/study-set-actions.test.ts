@@ -788,6 +788,56 @@ describe("Regenerate everything", () => {
     expect(settled().every((entry, index) => entry.chargedCredits <= held()[index]!)).toBe(true);
   });
 
+  const read = { ...pdf, fileSizeBytes: 450_000, pageCount: 141, extractionStatus: DocumentExtractionStatus.INSUFFICIENT };
+  const file = { data: new Blob([new Uint8Array(450_000)]), error: null };
+
+  it.each([
+    ["one already read", read],
+    ["one with text", { ...read, extractedText: words(3_000), extractionStatus: DocumentExtractionStatus.READY }],
+  ])("checks the price of a PDF without downloading it, for %s, and holds the same", async (_, stats) => {
+    mocks.download.mockResolvedValue(file);
+    stored = [{ ...full(8, 10), ...stats }];
+    const prices = shown();
+    expect(await check({ summary: 1, flashcards: 1, quiz: 1 })).toEqual({ status: "price", prices });
+    expect(await check(prices)).toEqual({ status: "ready" });
+    expect(mocks.download).not.toHaveBeenCalled();
+
+    expect(await runAll(prices)).toEqual([DONE, DONE, DONE]);
+    expect(held()).toEqual([prices.summary, prices.flashcards, prices.quiz]);
+  });
+
+  it.each([
+    ["nobody has read", { ...read, extractionStatus: DocumentExtractionStatus.PENDING }],
+    ["whose pages nobody has counted", { ...read, pageCount: null }],
+  ])("still opens a PDF %s", async (_, stats) => {
+    mocks.download.mockResolvedValue(file);
+    mocks.extract.mockResolvedValue({ status: DocumentExtractionStatus.INSUFFICIENT, markdown: "", charCount: 0, pageCount: 141 });
+    stored = [{ ...full(8, 10), ...stats }];
+    const answered = await check({ quiz: 1 });
+    expect(mocks.download).toHaveBeenCalledOnce();
+    await part("quiz", 9_999);
+    expect(answered).toEqual({ status: "price", prices: { quiz: held()[0] } });
+  });
+
+  it.each([
+    ["document", () => { stored = []; }],
+    ["set", () => { stored[0]!.quizSet = null; }],
+  ])("says a part is gone when its %s was deleted while it was made", async (_, remove) => {
+    stored = [full(8, 10)];
+    mocks.transaction.mockImplementation(async () => { remove(); throw new Error("no such row"); });
+    expect(await part("quiz", 999)).toEqual({ status: "gone" });
+    expect(settled().map((entry) => entry.chargedCredits)).toEqual([0]);
+  });
+
+  it("still says it failed when it can't look whether the old one is there", async () => {
+    stored = [full(8, 10)];
+    mocks.transaction.mockImplementation(async () => {
+      mocks.findDocument.mockRejectedValue(new Error("connection lost"));
+      throw new Error("connection lost");
+    });
+    expect(await part("quiz", 999)).toMatchObject({ status: "failed" });
+  });
+
   it("runs nothing when any part costs more than shown, and gives the new prices", async () => {
     stored = [full(8, 45)];
     const prices = shown();

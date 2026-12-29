@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { DocumentView } from "@/src/features/documents/domain/document-view";
 import {
   DocumentViewProvider,
   useDocumentView,
 } from "@/src/features/documents/ui/detail/document-view-context";
 import { RegeneratingProvider } from "@/src/features/documents/ui/detail/regenerating-context";
+import { forgetAddress, replaceAddress } from "@/src/ui/app/pending-actions";
 import { Tabs, tabPanelId, type TabItem } from "@/src/ui/tabs";
 
 // The tabbed shell. Every panel arrives already rendered on the server, so the
@@ -58,19 +59,18 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
     // shareable and survive a reload. Going through the router would re-run the
     // server render and remount the PDF viewer, which is the one thing on this
     // page that is expensive to build twice.
-    //
-    // Null, not the current state: that carries Next's own mark, and a call with
-    // it is hidden from the router, whose next refresh puts the old address back.
-    const url = new URL(window.location.href);
-
-    if (next === "summary") {
-      url.searchParams.delete("view");
-    } else {
-      url.searchParams.set("view", next);
-    }
-
-    window.history.replaceState(null, "", url);
+    // While something is being saved or made, the router hears of it afterwards.
+    replaceAddress("view", (url) => {
+      if (next === "summary") {
+        url.searchParams.delete("view");
+      } else {
+        url.searchParams.set("view", next);
+      }
+    });
   }, []);
+
+  // An action that redirects draws this again from scratch, on the tab it names.
+  useEffect(() => () => forgetAddress("view"), []);
 
   return (
     <DocumentViewProvider value={{ view, setView }}>

@@ -35,6 +35,9 @@ export type RegenerateOutcome = {
 };
 
 export const NOTHING_TO_REGENERATE = "There is nothing left here to regenerate.";
+export const REGENERATE_CHECKING = "Checking the price...";
+export const PAGE_IS_BUSY =
+  "Something else is still being saved or made. Nothing was started. Try again when it's done.";
 export const REGENERATE_UNREACHABLE = "Thales can't be reached right now. Nothing was started. Try again in a moment.";
 
 export function regenerateStep(index: number, total: number, part: RegeneratePart) {

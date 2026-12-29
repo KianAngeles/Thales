@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { replaceAddress } from "@/src/ui/app/pending-actions";
 import { useToast } from "@/src/ui/toast-context";
 
 type Notice = {
@@ -20,11 +21,11 @@ export function NoticeToast({ notice }: { notice?: Notice }) {
 
     show({ tone: notice.tone, message: notice.message });
 
-    const url = new URL(window.location.href);
-    url.searchParams.delete("notice");
-    // Part of the same message, so a reload must not find it either.
-    url.searchParams.delete("asked");
-    window.history.replaceState(null, "", url);
+    replaceAddress("notice", (url) => {
+      url.searchParams.delete("notice");
+      // Part of the same message, so a reload must not find it either.
+      url.searchParams.delete("asked");
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notice?.tone, notice?.message]);
 

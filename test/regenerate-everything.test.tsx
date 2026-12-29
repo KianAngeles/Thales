@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 // "Regenerate everything" as separate jobs, from the open page. The page's own
 // header, dialog, forms and editor run here; the server actions are faked, and
@@ -48,6 +48,8 @@ import { SummaryEditor } from "@/src/features/documents/ui/summary-editor";
 import { UpdateDocumentForm } from "@/src/features/documents/ui/update-document-form";
 
 const CHANGED = "The price changed. Check it and try again.";
+const CHECKING = "Checking the price...";
+const BUSY = "Something else is still being saved or made. Nothing was started. Try again when it's done.";
 const ALL: RegeneratePrices = { summary: 500, flashcards: 300, quiz: 490 };
 const setPrices = { 10: 85, 20: 145, 30: 205 };
 const DONE: RegeneratePartResult = { status: "done" };
@@ -96,10 +98,14 @@ function page({ prices = ALL, summary = "The old summary.", notes = "My notes." 
 
 type Answer<T> = { give: (value: T) => Promise<void>; lose: () => Promise<void> };
 
+/** Ends what a test left running: the page counts it until it answers, as Next does. */
+const unanswered: Array<() => void> = [];
+
 /** Leaves an action running, and gives back what ends each of its calls, in order. */
 function held<T>(action: ReturnType<typeof vi.fn>): Answer<T>[] {
   const calls: Answer<T>[] = [];
   action.mockImplementation(() => new Promise<T>((resolve, reject) => {
+    unanswered.push(() => resolve({} as T));
     calls.push({
       give: (value) => act(async () => resolve(value)),
       lose: () => act(async () => reject(new TypeError("Failed to fetch"))),
@@ -142,9 +148,11 @@ beforeEach(() => {
   });
   watcher.observe(document.body, { childList: true, characterData: true, subtree: true });
 });
-afterEach(() => {
+afterEach(async () => {
   watcher.disconnect();
   cleanup();
+  for (const answer of unanswered.splice(0)) answer();
+  await new Promise((resolve) => { setTimeout(resolve); });
   vi.unstubAllGlobals();
 });
 
@@ -199,6 +207,21 @@ describe("the price first", () => {
   });
 });
 
+describe("what is said while the price is checked", () => {
+  it("is said once each time, and again after a refusal", async () => {
+    const checks = held(mocks.check);
+    render(page());
+    await start();
+    expect(told).toEqual([CHECKING]);
+    await press("Close");
+    open();
+    expect(told).toEqual([CHECKING]);
+    await checks[0]!.give({ status: "price", prices: { ...ALL, quiz: 600 } });
+    await press(/^Regenerate everything · up to/);
+    expect(told).toEqual([CHECKING, CHECKING]);
+  });
+});
+
 describe("the parts", () => {
   it("run one after another, each said once, with the page's content refreshed after each", async () => {
     const parts = held<RegeneratePartResult>(mocks.part);
@@ -218,7 +241,7 @@ describe("the parts", () => {
 
     expect(mocks.refresh).toHaveBeenCalledTimes(3);
     expect(told).toEqual([
-      "1 of 3: summary", "2 of 3: flashcards", "3 of 3: quiz", "Your new summary, flashcards and quiz are ready.",
+      CHECKING, "1 of 3: summary", "2 of 3: flashcards", "3 of 3: quiz", "Your new summary, flashcards and quiz are ready.",
     ]);
     expect(within(dialog()!).getByText("Your new summary, flashcards and quiz are ready.", { selector: "p" })).toBeTruthy();
   });
@@ -229,7 +252,7 @@ describe("the parts", () => {
     await start();
     await parts[0]!.give(DONE);
     await parts[1]!.give(DONE);
-    expect(told).toEqual(["1 of 2: flashcards", "2 of 2: quiz", "Your new flashcards and quiz are ready."]);
+    expect(told).toEqual([CHECKING, "1 of 2: flashcards", "2 of 2: quiz", "Your new flashcards and quiz are ready."]);
   });
 
   it("keep the price agreed to when the page's prices change between them", async () => {
@@ -240,7 +263,7 @@ describe("the parts", () => {
     await parts[0]!.give(DONE);
     await parts[1]!.give(DONE);
     expect(mocks.part.mock.calls.map(([input]) => input.quotedCredits)).toEqual([500, 300, 490]);
-    expect(told.slice(0, 3)).toEqual(["1 of 3: summary", "2 of 3: flashcards", "3 of 3: quiz"]);
+    expect(told.slice(0, 4)).toEqual([CHECKING, "1 of 3: summary", "2 of 3: flashcards", "3 of 3: quiz"]);
   });
 
   it("go on after one that failed, cost more or is gone, and name it at the end", async () => {
@@ -290,6 +313,179 @@ describe("the parts", () => {
     await act(async () => { window.dispatchEvent(new Event("online")); });
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
+
+  it("leave nothing waiting for the connection once the page is gone", async () => {
+    mocks.part.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    mocks.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { unmount } = render(page());
+    await start();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    unmount();
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("a link pressed while a part runs", () => {
+  /** Presses a link beside the page; the test's browser goes nowhere. */
+  function pressLink(attributes: Record<string, string>, init: MouseEventInit = {}, cancelled = false) {
+    const link = document.body.appendChild(document.createElement("a"));
+    for (const [name, value] of Object.entries(attributes)) link.setAttribute(name, value);
+    const stop = (event: Event) => event.preventDefault();
+    if (cancelled) window.addEventListener("click", stop, { capture: true, once: true });
+    // As Next's Link does, in the bubble phase.
+    link.addEventListener("click", stop);
+    fireEvent.click(link.appendChild(document.createElement("span")), init);
+    link.remove();
+  }
+  const STOPPED = "Your new summary is ready. The flashcards and quiz weren't started.";
+
+  beforeEach(() => window.history.replaceState({ __NA: true }, "", "/documents/doc"));
+
+  it("stops before the next part, and says so if the student stays after all", async () => {
+    const parts = held<RegeneratePartResult>(mocks.part);
+    render(page());
+    await start();
+    pressLink({ href: "/library" });
+    await parts[0]!.give(DONE);
+    expect(partsAsked()).toEqual(["summary"]);
+    expect(told.at(-1)).toBe(STOPPED);
+  });
+
+  it("starts nothing when it was pressed during the price check, and says so too", async () => {
+    const checks = held(mocks.check);
+    render(page());
+    await start();
+    pressLink({ href: "/library" });
+    await checks[0]!.give({ status: "ready" });
+    expect(mocks.part).not.toHaveBeenCalled();
+    expect(told.at(-1)).toBe("The summary, flashcards and quiz weren't started.");
+  });
+
+  it.each<[string, Record<string, string>, MouseEventInit?, boolean?]>([
+    ["to this page", { href: "/documents/doc?view=quiz" }],
+    ["to a file", { href: "/api/documents/doc/export" }],
+    ["that downloads", { href: "/library", download: "" }],
+    ["in a new tab", { href: "/library", target: "_blank" }],
+    ["with Ctrl", { href: "/library" }, { ctrlKey: true }],
+    ["with Cmd", { href: "/library" }, { metaKey: true }],
+    ["with Shift", { href: "/library" }, { shiftKey: true }],
+    ["with the middle button", { href: "/library" }, { button: 1 }],
+    ["that writes an email", { href: "mailto:someone@example.com" }],
+    ["that something else cancelled", { href: "/library" }, {}, true],
+  ])("goes on for one %s", async (_, attributes, init, cancelled) => {
+    const parts = held<RegeneratePartResult>(mocks.part);
+    render(page());
+    await start();
+    pressLink(attributes, init, cancelled);
+    await parts[0]!.give(DONE);
+    expect(partsAsked()).toEqual(["summary", "flashcards"]);
+  });
+
+  it.each([["/library", ["summary"]], ["/documents/doc?view=quiz", ["summary", "flashcards"]]])("stops for Back only when that leaves the page: %s", async (address, asked) => {
+    const parts = held<RegeneratePartResult>(mocks.part);
+    render(page());
+    await start();
+    window.history.replaceState({ __NA: true }, "", address);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await parts[0]!.give(DONE);
+    expect(partsAsked()).toEqual(asked);
+  });
+});
+
+describe("while something else on the page runs", () => {
+  const settled = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+  let replace: MockInstance<typeof window.history.replaceState>;
+  /** The addresses Next's router was told: calls without Next's own mark. */
+  const routerTold = () => replace.mock.calls.filter(([state]) => !(state as { __NA?: boolean } | null)?.__NA).map(([, , url]) => (url as URL).search);
+
+  beforeEach(() => {
+    window.history.replaceState({ __NA: true }, "", "/documents/doc");
+    // Next's own version, which it puts in place of this, always leaves its mark.
+    const write = window.history.replaceState.bind(window.history);
+    replace = vi.spyOn(window.history, "replaceState").mockImplementation((data, unused, url) => write({ ...data, __NA: true }, unused, url));
+  });
+  afterEach(() => replace.mockRestore());
+
+  const works: Array<[string, keyof typeof mocks, () => Promise<unknown>]> = [
+    ["saving the notes", "saveNotes", () => { tab("Original"); return press("Save changes"); }],
+    ["saving the summary", "saveSummary", () => { fireEvent.click(button("Edit summary")); return press("Save summary"); }],
+    ["making a summary", "summary", () => press(/^Regenerate summary/)],
+    ["making cards", "flashcards", async () => {
+      tab("Flashcards");
+      await press("Regenerate flashcards");
+      await act(async () => { fireEvent.click(within(dialog()!).getByRole("button", { name: /up to/ })); });
+    }],
+    ["making a quiz", "quiz", () => { tab("Quiz"); return press(/^Generate quiz/); }],
+    ["deleting, with the dialog closed", "remove", async () => {
+      fireEvent.click(button("More document actions"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete document" }));
+      await press("Delete document");
+      await press("Cancel");
+    }],
+    ["the price check", "check", () => start()],
+    ["regenerating", "part", () => start()],
+  ];
+
+  it.each(works)("tells the router about a tab only after %s", async (_, action, begin) => {
+    const calls = held<object>(mocks[action]);
+    render(page({ prices: { summary: 500 } }));
+    await begin();
+    expect(calls).toHaveLength(1);
+    replace.mockClear();
+
+    tab("Original");
+    tab("Quiz");
+    expect(window.location.search).toBe("?view=quiz");
+    expect(routerTold()).toEqual([]);
+    // What Next writes when it draws the page for the answer: its own address.
+    window.history.replaceState({ __NA: true }, "", "/documents/doc?notice=updated");
+    await calls[0]!.give(action === "check" ? { status: "gone" } : action === "part" ? DONE : {});
+    await settled();
+    expect(routerTold()).toEqual(["?notice=updated&view=quiz"]);
+    expect(screen.getByRole("tab", { name: "Quiz" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("tells the router at once when nothing runs, and nothing when no tab was opened", async () => {
+    const calls = held<object>(mocks.saveSummary);
+    render(page());
+    tab("Quiz");
+    expect(routerTold()).toEqual(["?view=quiz"]);
+    tab("Summary");
+    fireEvent.click(button("Edit summary"));
+    await press("Save summary");
+    replace.mockClear();
+    await calls[0]!.give({});
+    await settled();
+    expect(routerTold()).toEqual([]);
+  });
+
+  it("tells the router the open tab before the refresh between two parts", async () => {
+    const parts = held<RegeneratePartResult>(mocks.part);
+    render(page());
+    await start();
+    replace.mockClear();
+    tab("Quiz");
+    await parts[0]!.give(DONE);
+    expect(partsAsked()).toEqual(["summary", "flashcards"]);
+    expect(routerTold()).toEqual(["?view=quiz"]);
+    expect(replace.mock.invocationCallOrder.at(-1)).toBeLessThan(mocks.refresh.mock.invocationCallOrder[0]!);
+  });
+
+  // Not the cards: the dialog that makes them can't be closed until they are done.
+  it.each(works.slice(0, 6).filter(([, action]) => action !== "flashcards"))("starts no regenerating during %s, and says why", async (_, action, begin) => {
+    const calls = held<object>(mocks[action]);
+    render(page());
+    await begin();
+    await start();
+    expect(within(dialog()!).getByRole("alert").textContent).toBe(BUSY);
+    expect(mocks.check).not.toHaveBeenCalled();
+
+    await calls[0]!.give({});
+    await press(/^Regenerate everything · up to/);
+    expect(mocks.check).toHaveBeenCalledOnce();
+  });
 });
 
 describe("closing, leaving and pressing twice", () => {
@@ -312,7 +508,7 @@ describe("closing, leaving and pressing twice", () => {
     await parts[2]!.give(DONE);
 
     expect(mocks.check).toHaveBeenCalledOnce();
-    expect(told).toEqual(["1 of 3: summary", "2 of 3: flashcards", "3 of 3: quiz", "Your new summary, flashcards and quiz are ready."]);
+    expect(told).toEqual([CHECKING, "1 of 3: summary", "2 of 3: flashcards", "3 of 3: quiz", "Your new summary, flashcards and quiz are ready."]);
     expect(screen.getByText("Your new summary, flashcards and quiz are ready.", { selector: "p" })).toBeTruthy();
     await press("Dismiss");
     expect(screen.queryByText("Your new summary, flashcards and quiz are ready.", { selector: "p" })).toBeNull();

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { syncTimeZoneAction } from "@/src/features/settings/actions/preferences";
+import { trackAction } from "@/src/ui/app/pending-actions";
 
 export function TimeZoneSync({ storedTimeZone }: { storedTimeZone: string | null }) {
   useEffect(() => {
@@ -13,7 +14,7 @@ export function TimeZoneSync({ storedTimeZone }: { storedTimeZone: string | null
 
     // Nothing depends on this resolving: the streak falls back to UTC until
     // it lands, and the next page load tries again.
-    void syncTimeZoneAction(detected).catch(() => {});
+    void trackAction(syncTimeZoneAction(detected)).catch(() => {});
   }, [storedTimeZone]);
 
   return null;

@@ -7,6 +7,7 @@ import {
 } from "@/src/features/documents/actions/documents";
 import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
 import { RegeneratingNote, useRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
+import { useReportPending } from "@/src/ui/app/pending-actions";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
 import { Textarea } from "@/src/ui/textarea";
@@ -31,6 +32,7 @@ export function UpdateDocumentForm({ document, collections }: UpdateDocumentForm
     updateDocumentAction,
     {},
   );
+  useReportPending(pending);
   const privateNoteId = useId();
   const waitNoteId = useId();
   const regenerating = useRegenerating();

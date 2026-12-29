@@ -4,6 +4,7 @@ import { useId } from "react";
 import { useFormStatus } from "react-dom";
 import { deleteDocumentAction } from "@/src/features/documents/actions/documents";
 import { RegeneratingNote, useRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
+import { trackAction } from "@/src/ui/app/pending-actions";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 
@@ -87,7 +88,11 @@ export function DeleteDocumentDialog({
         </p>
       ) : null}
 
-      <form action={deleteDocumentAction} className="mt-6 flex flex-wrap items-center justify-end gap-3">
+      {/* Counted here: the dialog, and the button with it, can be closed meanwhile. */}
+      <form
+        action={(formData) => trackAction(deleteDocumentAction(formData))}
+        className="mt-6 flex flex-wrap items-center justify-end gap-3"
+      >
         <RegeneratingNote id={noteId} />
         <input type="hidden" name="documentId" value={documentId} />
         <Button type="button" variant="secondary" onClick={onClose}>

@@ -8,6 +8,8 @@ import {
 } from "@/src/features/documents/actions/regenerate";
 import {
   NOTHING_TO_REGENERATE,
+  PAGE_IS_BUSY,
+  REGENERATE_CHECKING,
   REGENERATE_PARTS,
   REGENERATE_UNREACHABLE,
   regenerateReport,
@@ -17,8 +19,34 @@ import {
 } from "@/src/features/documents/domain/regenerate";
 import { PRICE_CHANGED_MESSAGE } from "@/src/features/documents/domain/study-set-size";
 import { useSetRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
+import { isActionPending, tellRouter, trackAction } from "@/src/ui/app/pending-actions";
 
 const partsOf = (prices: RegeneratePrices) => REGENERATE_PARTS.filter((part) => prices[part] !== undefined);
+
+/** Whether this click opens another page in this tab. */
+function leavesPage(event: MouseEvent) {
+  const link = event.target instanceof Element ? event.target.closest("a") : null;
+
+  if (
+    !link?.href ||
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+    link.hasAttribute("download") ||
+    (link.target && link.target !== "_self")
+  ) {
+    return false;
+  }
+
+  const { protocol, origin, pathname } = new URL(link.href);
+
+  return (
+    /^https?:$/.test(protocol) &&
+    // A route that answers with a file leaves this page open.
+    !pathname.startsWith("/api/") &&
+    (origin !== window.location.origin || pathname !== window.location.pathname)
+  );
+}
 
 /**
  * Runs "Regenerate everything" from the open page, one part after another, and
@@ -31,7 +59,7 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
   const router = useRouter();
   const setRegenerating = useSetRegenerating();
   const [open, setOpen] = useState(false);
-  /** Running: the check first, as an empty text, then "2 of 3: flashcards". */
+  /** Running: the price check first, then "2 of 3: flashcards". */
   const [progress, setProgress] = useState<string | null>(null);
   /** Why nothing was started. */
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -41,7 +69,9 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
   const [announcement, setAnnouncement] = useState<{ text: string; inDialog: boolean } | null>(null);
   const [quotes, setQuotes] = useState<RegeneratePrices | null>(null);
   const isOpen = useRef(false);
-  const current = useRef<{ left: boolean } | null>(null);
+  const current = useRef<{ left: boolean; pathname: string } | null>(null);
+  /** Ended with the page, and what waits for the connection with it. */
+  const mounted = useRef(new AbortController());
   // By value: the page sends the same prices again whenever it is drawn, and
   // that must not undo a newer quote.
   const pagePriceKey = JSON.stringify(pagePrices);
@@ -57,10 +87,25 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
       if (current.current) current.current.left = true;
     };
 
+    // A new page takes a moment to come, and a part that ends meanwhile must not
+    // start the next. In the capture phase: Next's own links cancel the click
+    // once they have taken it.
+    const click = (event: MouseEvent) => {
+      if (leavesPage(event)) leave();
+    };
+    const back = () => {
+      if (current.current?.pathname !== window.location.pathname) leave();
+    };
+    const page = new AbortController();
+    const { signal } = page;
+
+    mounted.current = page;
     // The browser can keep a page it left and show it again as it was.
-    window.addEventListener("pagehide", leave);
+    window.addEventListener("pagehide", leave, { signal });
+    window.addEventListener("popstate", back, { signal });
+    document.addEventListener("click", click, { capture: true, signal });
     return () => {
-      window.removeEventListener("pagehide", leave);
+      page.abort();
       leave();
     };
   }, []);
@@ -84,23 +129,23 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
   }
 
   /** Refreshes once the server answers: a refresh that fails makes Next load the whole page again, and typed text with it. */
-  async function refreshWhenReachable(run: { left: boolean }) {
+  async function refreshWhenReachable({ signal } = mounted.current) {
     const reachable = await fetch("/api/usage", { cache: "no-store" }).then((response) => response.ok, () => false);
 
-    if (run.left) {
+    if (signal.aborted) {
       return;
     }
 
     if (reachable) {
       router.refresh();
     } else {
-      window.addEventListener("online", () => void refreshWhenReachable(run), { once: true });
+      window.addEventListener("online", () => void refreshWhenReachable(), { once: true, signal });
     }
   }
 
   /** Asks the server about every part before the first. True when they can run. */
   async function check() {
-    const answer = await checkRegenerateAction({ documentId, prices }).catch(() => null);
+    const answer = await trackAction(checkRegenerateAction({ documentId, prices })).catch(() => null);
 
     if (answer?.status === "ready") {
       return true;
@@ -110,6 +155,8 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
       setQuotes(answer.prices);
     }
 
+    // The refusal is an alert of its own, and the next check is said again.
+    setAnnouncement(null);
     setRefusal(
       answer === null ? REGENERATE_UNREACHABLE
         : answer.status === "price" ? PRICE_CHANGED_MESSAGE
@@ -134,18 +181,19 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
       setProgress(step);
       announce(step);
 
-      const result = await regeneratePartAction({ documentId, part, quotedCredits: prices[part]! })
+      const result = await trackAction(regeneratePartAction({ documentId, part, quotedCredits: prices[part]! }))
         .catch(() => ({ status: "lost" as const }));
 
       outcomes.push({ part, result });
       stopped = result.status === "limit" || result.status === "lost";
 
       if (result.status === "lost") {
-        void refreshWhenReachable(run);
+        void refreshWhenReachable();
       } else if (!run.left) {
-        // The answer brings the new page with it, but Next drops that when a tab
-        // was opened meanwhile. Asked for before the next part, or it would wait
-        // behind it.
+        // The tab the student opened meanwhile, or the refresh puts the old
+        // address back. This can drop the new page that came with the answer, so
+        // that is asked for again. Before the next part, or it would wait behind it.
+        tellRouter();
         router.refresh();
       }
     }
@@ -161,18 +209,25 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
       return;
     }
 
-    const run = { left: false };
+    // Its answer may draw the page again from scratch, which would end the run
+    // without a word, or change what would be regenerated.
+    if (isActionPending()) {
+      setRefusal(PAGE_IS_BUSY);
+      return;
+    }
+
+    const run = { left: false, pathname: window.location.pathname };
     current.current = run;
     setRefusal(null);
     setReport(null);
-    setAnnouncement(null);
-    setProgress("");
+    announce(REGENERATE_CHECKING);
+    setProgress(REGENERATE_CHECKING);
     setRegenerating(true);
 
     try {
       // Nothing is charged by the check, and it waits behind anything else the
       // page is doing, so a page drawn again by that never gets to the parts.
-      if ((await check()) && !run.left) {
+      if (await check()) {
         await runParts(run);
       }
     } finally {

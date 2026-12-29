@@ -25,7 +25,7 @@ function RegenerateProgress({ run }: { run: RegenerateAll }) {
     <div className="space-y-2">
       <div className="flex items-center gap-2 text-ui font-medium text-foreground">
         <Spinner className="size-4 shrink-0 animate-spin" />
-        <p>{run.progress || "Checking the price..."}</p>
+        <p>{run.progress}</p>
       </div>
       <p className="text-meta leading-5 text-muted">
         Stay on this page until it&apos;s done. If you leave, the part that&apos;s running may still finish and be

@@ -1,6 +1,6 @@
 "use server";
 
-import { UsageFeature } from "@prisma/client";
+import { DocumentExtractionStatus, UsageFeature } from "@prisma/client";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
@@ -34,6 +34,7 @@ import {
 import {
   regenerateAllEstimates,
   regeneratePrices,
+  storedSourceSize,
   studySourceSize,
 } from "@/src/features/usage/domain/estimates";
 import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
@@ -53,6 +54,7 @@ import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
 const regenerateSelect = {
   ...documentGroundingSelect,
+  fileSizeBytes: true,
   ingestionStatus: true,
   flashcardSet: {
     select: {
@@ -112,6 +114,28 @@ async function readDocument(userId: string, documentId: unknown) {
   };
 }
 
+type FoundDocument = NonNullable<Awaited<ReturnType<typeof readDocument>>["document"]>;
+
+/**
+ * What the parts will be priced from. A PDF that was read and has its pages
+ * counted needn't be downloaded for it, only for making something from it.
+ */
+async function sizeOf(document: FoundDocument) {
+  const hasPdf = Boolean(document.storageBucket && document.storagePath);
+  const known = document.extractionStatus !== DocumentExtractionStatus.PENDING && document.pageCount;
+
+  return !hasPdf || known
+    ? storedSourceSize({ ...document, summary: document.summary?.content ?? null, hasPdf })
+    : studySourceSize([await buildDocumentGroundingContext(document, await createServerSupabaseClient())]);
+}
+
+/** Whether the document or the set was deleted while the part was being made. */
+async function isGone(userId: string, documentId: string, part: RegeneratePart) {
+  const found = await readDocument(userId, documentId).catch(() => null);
+
+  return found?.message === NOT_FOUND || (found?.parts !== undefined && !found.parts[part]);
+}
+
 /**
  * Runs before the first part, and starts nothing: if any part the student was
  * shown costs more now, they are asked again with today's prices.
@@ -136,8 +160,7 @@ export async function checkRegenerateAction(input: {
       return { status: "gone" };
     }
 
-    const source = await buildDocumentGroundingContext(document, await createServerSupabaseClient());
-    const all = regeneratePrices(studySourceSize([source]), parts);
+    const all = regeneratePrices(await sizeOf(document), parts);
     const prices = Object.fromEntries(shown.map((part) => [part, all[part]!])) as RegeneratePrices;
 
     return shown.some((part) => prices[part]! > parseQuotedCredits(String(input.prices[part])))
@@ -216,7 +239,10 @@ export async function regeneratePartAction(input: {
       return { status: "limit", message: error.message };
     }
 
-    return { status: "failed", message: getErrorMessage(error, TRY_AGAIN, `regenerate ${part}`) };
+    const message = getErrorMessage(error, TRY_AGAIN, `regenerate ${part}`);
+
+    // A failure is told with "your old one is still here", so that must be true.
+    return (await isGone(appUser.id, input.documentId, part)) ? { status: "gone" } : { status: "failed", message };
   }
 
   revalidateDocumentRoutes(documentId);

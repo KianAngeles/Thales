@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { creditShortage } from "@/src/features/usage/domain/credit-shortage";
+import { useReportPending } from "@/src/ui/app/pending-actions";
 import { Button, type ButtonSize, type ButtonVariant } from "@/src/ui/button";
 import { Spinner } from "@/src/ui/spinner";
 
@@ -57,6 +58,7 @@ export function usePricedAction<
     action as (state: Awaited<State>, formData: FormData) => Promise<State>,
     initialState as Awaited<State>,
   );
+  useReportPending(pending);
   const [seenState, setSeenState] = useState(state);
   const [dismissedState, setDismissedState] = useState<State | null>(null);
   const [quotes, setQuotes] = useState<Partial<Record<Key, number>>>({});
