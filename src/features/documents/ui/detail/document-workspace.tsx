@@ -6,6 +6,7 @@ import {
   DocumentViewProvider,
   useDocumentView,
 } from "@/src/features/documents/ui/detail/document-view-context";
+import { RegeneratingProvider } from "@/src/features/documents/ui/detail/regenerating-context";
 import { Tabs, tabPanelId, type TabItem } from "@/src/ui/tabs";
 
 // The tabbed shell. Every panel arrives already rendered on the server, so the
@@ -73,6 +74,7 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
 
   return (
     <DocumentViewProvider value={{ view, setView }}>
+      <RegeneratingProvider>
       <div className="xl:-my-8 xl:-mr-8 xl:flex xl:min-h-dvh">
         <div className="min-w-0 flex-1 xl:pt-[18px] xl:pr-7">
           {header}
@@ -101,6 +103,7 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
           {aside}
         </aside>
       </div>
+      </RegeneratingProvider>
     </DocumentViewProvider>
   );
 }

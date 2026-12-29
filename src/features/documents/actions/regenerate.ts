@@ -1,7 +1,6 @@
 "use server";
 
 import { UsageFeature } from "@prisma/client";
-import { redirect } from "next/navigation";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { prisma } from "@/src/lib/db/client";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
@@ -22,37 +21,35 @@ import {
   revalidateQuizRoutes,
 } from "@/src/features/quizzes/server/generation";
 import {
+  REGENERATE_PARTS,
+  type RegenerateCheck,
+  type RegeneratePart,
+  type RegeneratePartResult,
+  type RegeneratePrices,
+} from "@/src/features/documents/domain/regenerate";
+import {
   keptStudySetCount,
   parseQuotedCredits,
-  PRICE_CHANGED_MESSAGE,
 } from "@/src/features/documents/domain/study-set-size";
-import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import {
   regenerateAllEstimates,
-  regenerateAllPrice,
+  regeneratePrices,
   studySourceSize,
 } from "@/src/features/usage/domain/estimates";
-import { runMetered } from "@/src/features/usage/server/meter";
+import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 
-// "Regenerate everything" — the summary, the deck and the quiz rewritten from
-// the current source in one request.
+// "Regenerate everything": the summary, the deck and the quiz rewritten from
+// what the document holds now, one server action each. The open page calls them
+// one after another (ui/detail/use-regenerate-all.ts).
 //
-// Three deliberate constraints:
-//
-// 1. It only rewrites what already exists. A student who never made a quiz did
-//    not ask for one here, and silently spending a third of their allowance on
-//    it would be a surprise.
-// 2. The generators run in sequence, not in parallel. Each one is metered
-//    against the same daily allowance, and each hits a provider; running them
-//    together races the hold and turns one refusal into three.
-// 3. The grounding is built once and handed to all three, so an attached PDF is
-//    downloaded and base64-ed a single time rather than three.
-//
-// Each set keeps the size it has now, and the price shown is the sum of the
-// steps' holds. Every step is capped at its own and free if it fails, so the
-// total can never pass that price.
+// 1. Only what already exists is rewritten. A student who never made a quiz did
+//    not ask for one here.
+// 2. Every call reads the document again, so a change between two parts counts.
+//    Each set keeps the size it has.
+// 3. The student agreed to one price, the sum of the parts'. A part never runs
+//    above its own, is free if it fails, and never costs more than it holds.
 
 const regenerateSelect = {
   ...documentGroundingSelect,
@@ -71,23 +68,19 @@ const regenerateSelect = {
   },
 } as const;
 
-export type RegenerateAllFormState = {
-  message?: string;
-  /** The new price, set only when it is above the one the student was shown. */
-  quote?: number;
+const FEATURES: Record<RegeneratePart, UsageFeature> = {
+  summary: UsageFeature.SUMMARY,
+  flashcards: UsageFeature.FLASHCARDS,
+  quiz: UsageFeature.QUIZ,
 };
 
-export async function regenerateAllAction(
-  _prevState: RegenerateAllFormState,
-  formData: FormData,
-): Promise<RegenerateAllFormState> {
-  const appUser = await requireOnboardedAppUser();
-  const documentId = String(formData.get("documentId") ?? "").trim();
+const NOT_FOUND = "Document not found.";
+const TRY_AGAIN = "Try again in a moment.";
 
-  if (!documentId) {
-    return {
-      message: "Document reference is missing.",
-    };
+/** The student's document and what it has now, or why nothing can be made from it. */
+async function readDocument(userId: string, documentId: unknown) {
+  if (typeof documentId !== "string" || !documentId) {
+    return { message: "Document reference is missing." };
   }
 
   if (!isAnyChatProviderConfigured()) {
@@ -95,131 +88,140 @@ export async function regenerateAllAction(
   }
 
   const document = await prisma.document.findFirst({
-    where: {
-      id: documentId,
-      userId: appUser.id,
-    },
+    where: { id: documentId, userId },
     select: regenerateSelect,
   });
 
   if (!document) {
-    return {
-      message: "Document not found.",
-    };
+    return { message: NOT_FOUND };
   }
 
   if (!document.content.trim() && !document.storagePath) {
-    return {
-      message: "Add source content or upload a PDF before regenerating study material.",
-    };
+    return { message: "Add source content or upload a PDF before regenerating study material." };
   }
 
-  // Counted rather than looked up: a deck or quiz emptied by hand is not one
-  // the student was told would be rewritten.
-  const parts = {
-    summary: Boolean(document.summary),
-    flashcards: document.flashcardSet?._count.cards ?? 0,
-    quiz: document.quizSet?._count.questions ?? 0,
+  return {
+    document,
+    // Counted rather than looked up: a deck or quiz emptied by hand is not one
+    // the student was told would be rewritten.
+    parts: {
+      summary: Boolean(document.summary),
+      flashcards: document.flashcardSet?._count.cards ?? 0,
+      quiz: document.quizSet?._count.questions ?? 0,
+    },
   };
+}
 
-  if (!parts.summary && parts.flashcards === 0 && parts.quiz === 0) {
-    return {
-      message: "Nothing has been generated for this document yet.",
-    };
-  }
+/**
+ * Runs before the first part, and starts nothing: if any part the student was
+ * shown costs more now, they are asked again with today's prices.
+ */
+export async function checkRegenerateAction(input: {
+  documentId: string;
+  prices: RegeneratePrices;
+}): Promise<RegenerateCheck> {
+  const appUser = await requireOnboardedAppUser();
 
-  const supabase = await createServerSupabaseClient();
-  const source = await buildDocumentGroundingContext(document, supabase);
-  const size = studySourceSize([source]);
-  const price = regenerateAllPrice(size, parts);
+  try {
+    const found = await readDocument(appUser.id, input?.documentId);
 
-  if (price > parseQuotedCredits(formData.get("quotedCredits"))) {
-    return { message: PRICE_CHANGED_MESSAGE, quote: price };
-  }
-
-  const estimates = regenerateAllEstimates(size, parts);
-  const failures: string[] = [];
-  let succeeded = 0;
-
-  async function step(
-    label: string,
-    feature: UsageFeature,
-    estimate: UsageEstimate,
-    work: () => Promise<unknown>,
-  ) {
-    try {
-      await runMetered(
-        {
-          userId: appUser.id,
-          timeZone: appUser.timeZone,
-          feature,
-          estimate,
-          storeChargedCredits: true,
-          waiveOnFailure: true,
-          // A saved summary is no reading of the PDF, so not for writing a new one.
-          needsGemini: needsGemini(feature === UsageFeature.SUMMARY ? { ...source, summary: null } : source),
-        },
-        work,
-      );
-      succeeded += 1;
-    } catch (error) {
-      // One failure must not abandon the artifacts after it: a summary that
-      // regenerated fine should still be saved when the quiz runs out of
-      // allowance.
-      failures.push(
-        `${label}: ${getErrorMessage(error, "generation failed", `regenerate ${label}`)}`,
-      );
+    if (found.message !== undefined) {
+      return { status: "failed", message: found.message };
     }
+
+    const { document, parts } = found;
+    const shown = REGENERATE_PARTS.filter((part) => input.prices?.[part] !== undefined && parts[part]);
+
+    if (shown.length === 0) {
+      return { status: "gone" };
+    }
+
+    const source = await buildDocumentGroundingContext(document, await createServerSupabaseClient());
+    const all = regeneratePrices(studySourceSize([source]), parts);
+    const prices = Object.fromEntries(shown.map((part) => [part, all[part]!])) as RegeneratePrices;
+
+    return shown.some((part) => prices[part]! > parseQuotedCredits(String(input.prices[part])))
+      ? { status: "price", prices }
+      : { status: "ready" };
+  } catch (error) {
+    return { status: "failed", message: getErrorMessage(error, `Nothing was started. ${TRY_AGAIN}`, "regenerate check") };
+  }
+}
+
+/** Makes one part, at no more than the price the student agreed to for it. */
+export async function regeneratePartAction(input: {
+  documentId: string;
+  part: RegeneratePart;
+  quotedCredits: number;
+}): Promise<RegeneratePartResult> {
+  const appUser = await requireOnboardedAppUser();
+  const part = REGENERATE_PARTS.find((known) => known === input?.part);
+
+  if (!part) {
+    return { status: "failed", message: TRY_AGAIN };
   }
 
-  if (estimates.summary) {
-    await step("Summary", UsageFeature.SUMMARY, estimates.summary, () =>
-      generateAndSaveDocumentSummary({
+  let documentId: string;
+
+  try {
+    const found = await readDocument(appUser.id, input.documentId);
+
+    if (found.message !== undefined) {
+      // Deleted since the last part, and its sets with it.
+      return found.message === NOT_FOUND ? { status: "gone" } : { status: "failed", message: found.message };
+    }
+
+    const { document, parts } = found;
+
+    if (!parts[part]) {
+      return { status: "gone" };
+    }
+
+    documentId = document.id;
+    const supabase = await createServerSupabaseClient();
+    const source = await buildDocumentGroundingContext(document, supabase);
+    const estimate = regenerateAllEstimates(studySourceSize([source]), parts)[part]!;
+
+    if (estimate.credits > parseQuotedCredits(String(input.quotedCredits))) {
+      return { status: "price", credits: estimate.credits };
+    }
+
+    const work = { userId: appUser.id, document, supabase, source };
+
+    await runMetered(
+      {
         userId: appUser.id,
-        document,
-        supabase,
-        source,
-      }),
+        timeZone: appUser.timeZone,
+        feature: FEATURES[part],
+        estimate,
+        storeChargedCredits: true,
+        waiveOnFailure: true,
+        // A saved summary is no reading of the PDF, so not for writing a new one.
+        needsGemini: needsGemini(part === "summary" ? { ...source, summary: null } : source),
+      },
+      async () => {
+        if (part === "summary") {
+          await generateAndSaveDocumentSummary(work);
+        } else if (part === "flashcards") {
+          await generateAndSaveDocumentFlashcards({ ...work, count: keptStudySetCount(parts.flashcards) });
+        } else {
+          await generateAndSaveDocumentQuiz({ ...work, count: keptStudySetCount(parts.quiz) });
+        }
+      },
     );
+  } catch (error) {
+    // A hold that another turn still has is gone in a moment. The others aren't,
+    // and would refuse the next part too.
+    if (isUsageLimitError(error) && error.reason !== "reserved") {
+      return { status: "limit", message: error.message };
+    }
+
+    return { status: "failed", message: getErrorMessage(error, TRY_AGAIN, `regenerate ${part}`) };
   }
 
-  if (estimates.flashcards) {
-    await step("Flashcards", UsageFeature.FLASHCARDS, estimates.flashcards, () =>
-      generateAndSaveDocumentFlashcards({
-        userId: appUser.id,
-        document,
-        supabase,
-        count: keptStudySetCount(parts.flashcards),
-        source,
-      }),
-    );
-  }
+  revalidateDocumentRoutes(documentId);
+  if (part === "flashcards") revalidateFlashcardRoutes(documentId);
+  if (part === "quiz") revalidateQuizRoutes(documentId);
 
-  if (estimates.quiz) {
-    await step("Quiz", UsageFeature.QUIZ, estimates.quiz, () =>
-      generateAndSaveDocumentQuiz({
-        userId: appUser.id,
-        document,
-        supabase,
-        count: keptStudySetCount(parts.quiz),
-        source,
-      }),
-    );
-  }
-
-  revalidateDocumentRoutes(document.id);
-  revalidateFlashcardRoutes(document.id);
-  revalidateQuizRoutes(document.id);
-
-  // Nothing survived, so there is no new page to send them to — report it in
-  // the form the way a single failed generation would.
-  if (succeeded === 0) {
-    return {
-      message: `Regeneration failed. ${failures.join(" · ")}`,
-    };
-  }
-
-  redirect(
-    `/documents/${document.id}?notice=${failures.length > 0 ? "regenerated-all-partial" : "regenerated-all"}`,
-  );
+  return { status: "done" };
 }

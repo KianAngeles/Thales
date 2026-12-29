@@ -24,7 +24,7 @@ import { recordProgressEvent } from "@/src/server/progress";
 // Writing a document's flashcard deck, extracted from generateFlashcardsAction
 // to sit alongside quizzes/server/generation.ts and
 // documents/server/summary-generation.ts. "Regenerate everything" calls all
-// three in one request, which an action ending in redirect() cannot support.
+// three one after another, which an action ending in redirect() cannot support.
 
 export const flashcardGenerationDocumentSelect = {
   ...documentGroundingSelect,

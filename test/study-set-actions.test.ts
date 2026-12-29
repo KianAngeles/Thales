@@ -96,7 +96,8 @@ vi.mock("@/src/features/usage/server/period", async (importActual) => ({
 }));
 
 import { POST } from "@/app/api/study-partner/messages/route";
-import { regenerateAllAction } from "@/src/features/documents/actions/regenerate";
+import { checkRegenerateAction, regeneratePartAction } from "@/src/features/documents/actions/regenerate";
+import type { RegeneratePrices } from "@/src/features/documents/domain/regenerate";
 import { buildDocumentGroundingContext } from "@/src/features/documents/server/grounding";
 import { generateFlashcardsAction } from "@/src/features/flashcards/actions/flashcards";
 import { generateRemediationFlashcardsAction } from "@/src/features/flashcards/actions/remediation";
@@ -109,13 +110,13 @@ import { buildCollectionGroundingContext } from "@/src/features/documents/server
 import { creditsFor, estimateTokensFromChars } from "@/src/features/usage/domain/credits";
 import {
   estimateStudySet,
-  regenerateAllPrice,
+  regeneratePrices,
   storedSourceSize,
   studySetOutputTokens,
   studySetPrices,
   studySourceSize,
 } from "@/src/features/usage/domain/estimates";
-import { recordProviderUsage, runMetered } from "@/src/features/usage/server/meter";
+import { recordProviderUsage, runMetered, UsageLimitError } from "@/src/features/usage/server/meter";
 import { adjustForAbsorbedCredits } from "@/src/features/usage/server/period";
 
 const supabase = { storage: { from: () => ({ download: mocks.download }) } } as never;
@@ -210,6 +211,8 @@ type Ask = { provider: "GEMINI" | "GROQ" | "OPENROUTER"; kind: Kind; count: numb
 let asks: Ask[] = [];
 /** Prompt tokens Gemini reports for a summary. */
 let summaryTokens: number;
+/** What Gemini writes as a summary, when it matters. */
+let longSummary: string | null;
 /** Answers a request for a set. By default Gemini makes all it was asked for. */
 let answer: (ask: Ask) => Response;
 
@@ -241,7 +244,7 @@ const fetchMock = vi.fn(async (input: string, init: RequestInit) => {
 
   if (!schema) {
     // A summary, or the name of a chat.
-    return provider === "GEMINI" ? geminiReply("Overview\nText", summaryTokens) : chatReply("A title");
+    return provider === "GEMINI" ? geminiReply(longSummary ?? "Overview\nText", summaryTokens) : chatReply("A title");
   }
 
   const kind = schema.properties.cards ? "flashcards" : "quiz";
@@ -339,6 +342,7 @@ beforeEach(() => {
   };
   asks = [];
   summaryTokens = 1_000;
+  longSummary = null;
   answer = ({ provider, kind, count }) =>
     provider === "GEMINI" ? geminiReply(written(kind, count)) : chatReply(written(kind, count));
 
@@ -698,8 +702,8 @@ describe("the price of a collection quiz", () => {
 });
 
 describe("Regenerate everything", () => {
-  const regenerate = (quotedCredits?: string) =>
-    submit(regenerateAllAction, { documentId: "doc", quotedCredits });
+  const PARTS = ["summary", "flashcards", "quiz"] as const;
+  type Part = (typeof PARTS)[number];
   const full = (cards: number, questions: number, content = words(2_000)) =>
     row({
       content,
@@ -707,6 +711,37 @@ describe("Regenerate everything", () => {
       flashcardSet: { id: "deck", _count: { cards } },
       quizSet: { id: "quiz", _count: { questions } },
     });
+  /** What the page shows for the stored row, part by part. */
+  const shown = (document = stored[0]!) =>
+    regeneratePrices(
+      storedSourceSize({
+        ...document, summary: document.summary?.content ?? null,
+        hasPdf: Boolean(document.storageBucket && document.storagePath),
+      }),
+      {
+        summary: Boolean(document.summary),
+        flashcards: document.flashcardSet?._count.cards ?? 0,
+        quiz: document.quizSet?._count.questions ?? 0,
+      },
+    );
+  const check = (prices: RegeneratePrices) => checkRegenerateAction({ documentId: "doc", prices });
+  const part = (name: Part, quotedCredits: number) =>
+    regeneratePartAction({ documentId: "doc", part: name, quotedCredits });
+  /** The parts there are, one after another, at the prices shown before the first. */
+  async function runAll(prices = shown()) {
+    const results = [];
+    for (const name of PARTS) {
+      if (prices[name] !== undefined) results.push(await part(name, prices[name]));
+    }
+    return results;
+  }
+  const DONE = { status: "done" };
+
+  beforeEach(() => {
+    tx.summary.upsert.mockImplementation(async ({ update }) => {
+      stored[0]!.summary = { content: update.content };
+    });
+  });
 
   it.each([
     [8, 10, 8, 10],
@@ -714,75 +749,183 @@ describe("Regenerate everything", () => {
     [2, 45, 4, 30],
   ])("keeps each set's size: %i cards and %i questions", async (cards, questions, askedCards, askedQuestions) => {
     stored = [full(cards, questions)];
-    const { url } = await regenerate("999");
 
+    expect(await runAll()).toEqual([DONE, DONE, DONE]);
     expect(asks.map((ask) => ask.count)).toEqual([askedCards, askedQuestions]);
-    expect(url).toBe("/documents/doc?notice=regenerated-all");
   });
 
   it("limits both sets by the words there are", async () => {
     stored = [full(30, 30, words(134))];
-    await regenerate("999");
+    await runAll();
 
     expect(asks.map((ask) => ask.count)).toEqual([13, 13]);
   });
 
-  it("holds, step by step, the one price it shows", async () => {
-    stored = [full(8, 45)];
-    const price = regenerateAllPrice(await sizeOf(stored[0]!), { summary: true, flashcards: 8, quiz: 45 });
-
-    expect((await regenerate(String(price - 1))).state).toEqual({ message: CHANGED, quote: price });
-    expectNothingRan();
-
-    expect((await regenerate(String(price))).url).not.toBeNull();
-    expect(held()).toHaveLength(3);
-    expect(held().reduce((sum, credits) => sum + credits, 0)).toBe(price);
-  });
-
-  it.each([undefined, "lots", "-1"])("takes a shown price of %j for 0", async (quotedCredits) => {
+  it("runs only the part it was asked for", async () => {
     stored = [full(8, 10)];
-    expect((await regenerate(quotedCredits)).state).toMatchObject({ message: CHANGED });
+    expect(await part("flashcards", 999)).toEqual(DONE);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(asks.map((ask) => ask.kind)).toEqual(["flashcards"]);
+    expect(held()).toHaveLength(1);
+  });
+
+  it("holds, part by part, exactly the prices shown, however long the new summary is", async () => {
+    stored = [full(8, 45)];
+    const prices = shown();
+    expect(await check(prices)).toEqual({ status: "ready" });
+    expectNothingRan();
+    longSummary = words(20_000);
+
+    expect(await runAll(prices)).toEqual([DONE, DONE, DONE]);
+    expect(stored[0]!.summary!.content.length).toBeGreaterThan(100_000);
+    expect(held()).toEqual([prices.summary, prices.flashcards, prices.quiz]);
+    // The cards and the quiz are still made with the new summary.
+    const [, cards, quiz] = fetchMock.mock.calls.map(([, init]) => String(init.body));
+    expect(cards).toContain("word19999");
+    expect(quiz).toContain("word19999");
+    // What it adds is paid by Thales, not by the student.
+    expect(settled().every((entry, index) => entry.chargedCredits <= held()[index]!)).toBe(true);
+  });
+
+  it("runs nothing when any part costs more than shown, and gives the new prices", async () => {
+    stored = [full(8, 45)];
+    const prices = shown();
+
+    for (const name of PARTS) {
+      const lower = { ...prices, [name]: prices[name]! - 1 };
+      expect(await check(lower)).toEqual({ status: "price", prices });
+    }
+    // Cheaper in total, but one part isn't.
+    expect(await check({ ...prices, summary: 5_000, quiz: 1 })).toEqual({ status: "price", prices });
     expectNothingRan();
   });
 
-  it("caps every step at its own hold", async () => {
+  it("never runs a part above the price it was given, with or without the check", async () => {
+    stored = [full(8, 10)];
+    const prices = shown();
+
+    for (const name of PARTS) {
+      expect(await part(name, prices[name]! - 1)).toEqual({ status: "price", credits: prices[name] });
+    }
+    expectNothingRan();
+  });
+
+  it.each([undefined, null, "lots", -1, 50.5, NaN, Infinity, {}])("takes a shown price of %j for 0", async (quote) => {
+    stored = [full(8, 10)];
+    expect(await part("quiz", quote as number)).toMatchObject({ status: "price" });
+    expect(await check({ quiz: quote as number })).toMatchObject(quote === undefined ? { status: "gone" } : { status: "price" });
+    expectNothingRan();
+  });
+
+  it.each([undefined, null, {}, { documentId: 5, part: "quiz" }, { documentId: { not: "" }, part: "quiz" }])(
+    "refuses %j before any query", async (input) => {
+      expect(await regeneratePartAction(input as never)).toMatchObject({ status: "failed" });
+      expect(await checkRegenerateAction(input as never)).toMatchObject({ status: "failed" });
+      expect(mocks.findDocument).not.toHaveBeenCalled();
+    });
+
+  it.each([undefined, "constructor", ["quiz"]])("knows no part called %j", async (name) => {
+    stored = [full(8, 10)];
+    expect(await part(name as never, 999)).toMatchObject({ status: "failed" });
+    expect(await check({ [String(name)]: 999 })).toEqual({ status: String(name) === "quiz" ? "ready" : "gone" });
+    expectNothingRan();
+  });
+
+  it("skips a part whose price rose because the notes grew between two parts", async () => {
+    stored = [full(8, 10)];
+    const prices = shown();
+    expect(await part("summary", prices.summary!)).toEqual(DONE);
+    stored[0]!.content = words(9_000);
+    const now = shown();
+
+    expect(await part("flashcards", prices.flashcards!)).toEqual({ status: "price", credits: now.flashcards });
+    expect(asks).toEqual([]);
+    expect(held()).toEqual([prices.summary]);
+  });
+
+  it("uses what is there now, and has nothing to do for a set that is gone", async () => {
+    stored = [full(8, 10)];
+    const prices = shown();
+    await part("summary", prices.summary!);
+    stored[0]!.content = words(500);
+    stored[0]!.flashcardSet = null;
+
+    expect(await part("flashcards", prices.flashcards!)).toEqual({ status: "gone" });
+    expect(await part("quiz", prices.quiz!)).toEqual(DONE);
+    expect(asks.map((ask) => ask.kind)).toEqual(["quiz"]);
+    expect(held()[1]).toBeLessThan(prices.quiz!);
+    expect(String(fetchMock.mock.calls[1]![1].body)).not.toContain("word1999");
+  });
+
+  it("caps every part at its own hold", async () => {
     stored = [full(8, 10)];
     summaryTokens = 90_000;
     answer = ({ kind, count }) => geminiReply(written(kind, count), 90_000, 0);
-    await regenerate("999");
+    await runAll();
 
     expect(held()).toHaveLength(3);
     expect(settled().map((entry) => entry.chargedCredits)).toEqual(held());
     expect(settled().map((entry) => entry.actualCredits)).toEqual(held());
   });
 
-  it("charges nothing for the step that failed and keeps the rest", async () => {
+  it("charges nothing for the part that failed and keeps the rest", async () => {
     stored = [full(8, 10)];
     answer = ({ kind, count }) =>
       geminiReply(kind === "quiz" ? "{}" : written(kind, count));
-    const { url } = await regenerate("999");
 
-    expect(url).toBe("/documents/doc?notice=regenerated-all-partial");
+    expect(await runAll()).toEqual([DONE, DONE, { status: "failed", message: expect.stringMatching(/^Thales /) }]);
     expect(settled().map((entry) => entry.chargedCredits)).toEqual([18, 18, 0]);
     expect(tx.quizAttempt.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("says in plain words that a part couldn't be saved", async () => {
+    stored = [full(8, 10)];
+    mocks.transaction.mockRejectedValue(new Error("connection to db.internal lost"));
+
+    expect(await part("quiz", 999)).toEqual({ status: "failed", message: "Try again in a moment." });
+    expect(settled().map((entry) => entry.chargedCredits)).toEqual([0]);
+  });
+
+  it("tells the credits running out from a turn that is still holding them", async () => {
+    stored = [full(8, 10)];
+    mocks.reserve.mockResolvedValue(null);
+    const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+
+    mocks.snapshot.mockResolvedValue({ remainingCredits: 0, allowanceCredits: 2_000, resetsAt });
+    expect(await part("quiz", 999)).toEqual({ status: "limit", message: expect.stringContaining("You have used your daily AI allowance.") });
+    mocks.snapshot.mockResolvedValue({ remainingCredits: 5, allowanceCredits: 2_000, resetsAt });
+    expect(await part("quiz", 999)).toEqual({ status: "limit", message: expect.stringContaining("you have 5 left today") });
+    mocks.snapshot.mockResolvedValue({ remainingCredits: 1_900, allowanceCredits: 2_000, resetsAt });
+    expect(await part("quiz", 999)).toEqual({ status: "failed", message: "Another AI request is still finishing. Try again in a moment." });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("says when Google's AI is used up for a scanned PDF, which stops the rest too", async () => {
+    stored = [full(8, 10)];
+    const message = "Google's free AI is used up for today. Only it can read this scanned PDF. Try again after 4:00 PM.";
+    mocks.openPeriod.mockRejectedValue(new UsageLimitError({} as never, "geminiRequests", 0, message));
+
+    expect(await part("quiz", 999)).toEqual({ status: "limit", message });
   });
 
   it("leaves out what the document does not have", async () => {
     // An emptied deck is not something the dialog lists, so it is not made.
     stored = [row({ flashcardSet: { id: "deck", _count: { cards: 0 } }, quizSet: { id: "quiz", _count: { questions: 10 } } })];
-    await regenerate("999");
-    expect(asks.map((ask) => ask.kind)).toEqual(["quiz"]);
-    expect(held()).toHaveLength(1);
-
-    stored = [row({ flashcardSet: { id: "deck", _count: { cards: 0 } } })];
-    expect((await regenerate("999")).state).toEqual({
-      message: "Nothing has been generated for this document yet.",
-    });
+    expect(Object.keys(shown())).toEqual(["quiz"]);
+    expect(await part("summary", 999)).toEqual({ status: "gone" });
+    expect(await part("flashcards", 999)).toEqual({ status: "gone" });
+    // Only the parts the page showed count: those are the ones that will run.
+    expect(await check({ flashcards: 1, quiz: 999 })).toEqual({ status: "ready" });
+    expect(await check({ flashcards: 999 })).toEqual({ status: "gone" });
+    expectNothingRan();
   });
 
   it("refuses another student's document", async () => {
     stored = [{ ...full(8, 10), userId: "someone-else" }];
-    expect((await regenerate("999")).state).toEqual({ message: "Document not found." });
+
+    expect(await part("quiz", 999)).toEqual({ status: "gone" });
+    expect(await check({ quiz: 999 })).toEqual({ status: "failed", message: "Document not found." });
     expectNothingRan();
   });
 });

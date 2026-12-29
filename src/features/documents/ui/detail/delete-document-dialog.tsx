@@ -1,7 +1,9 @@
 "use client";
 
+import { useId } from "react";
 import { useFormStatus } from "react-dom";
 import { deleteDocumentAction } from "@/src/features/documents/actions/documents";
+import { RegeneratingNote, useRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
 import { Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 
@@ -10,11 +12,12 @@ import { Dialog } from "@/src/ui/dialog";
 // or hit by accident; behind a confirmation it can name exactly what is about
 // to go, which the old panel could not.
 
-function ConfirmButton() {
+function ConfirmButton({ noteId }: { noteId: string }) {
   const { pending } = useFormStatus();
+  const regenerating = useRegenerating();
 
   return (
-    <Button type="submit" variant="danger" disabled={pending}>
+    <Button type="submit" variant="danger" disabled={pending || regenerating} aria-describedby={regenerating ? noteId : undefined}>
       {pending ? "Deleting..." : "Delete document"}
     </Button>
   );
@@ -68,6 +71,7 @@ export function DeleteDocumentDialog({
   quizQuestionCount,
   researchUseCount = 0,
 }: DeleteDocumentDialogProps) {
+  const noteId = useId();
   const losses = describeLosses({ summaryCount, flashcardCount, quizQuestionCount });
 
   return (
@@ -83,12 +87,13 @@ export function DeleteDocumentDialog({
         </p>
       ) : null}
 
-      <form action={deleteDocumentAction} className="mt-6 flex justify-end gap-3">
+      <form action={deleteDocumentAction} className="mt-6 flex flex-wrap items-center justify-end gap-3">
+        <RegeneratingNote id={noteId} />
         <input type="hidden" name="documentId" value={documentId} />
         <Button type="button" variant="secondary" onClick={onClose}>
           Cancel
         </Button>
-        <ConfirmButton />
+        <ConfirmButton noteId={noteId} />
       </form>
     </Dialog>
   );

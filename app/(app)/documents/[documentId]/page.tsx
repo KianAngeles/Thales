@@ -22,7 +22,7 @@ import { ViewButton } from "@/src/features/documents/ui/detail/view-link";
 import { withShortSetLine } from "@/src/features/documents/domain/study-set-size";
 import {
   estimateSummary,
-  regenerateAllPrice,
+  regeneratePrices,
   storedChatDocumentSize,
   storedSourceSize,
   studySetPrices,
@@ -252,7 +252,7 @@ export default async function DocumentDetailPage(props: {
             fileUrl={fileUrl}
             exportHref={`/api/documents/${document.id}/export`}
             regenerateTargets={regenerateTargets}
-            regeneratePrice={regenerateAllPrice(sourceSize, {
+            regeneratePrices={regeneratePrices(sourceSize, {
               summary: Boolean(summary),
               flashcards: cardCount,
               quiz: questionCount,

@@ -26,7 +26,7 @@ vi.mock("@/src/features/study-partner/server/sessions", () => ({
 }));
 vi.mock("@/src/features/flashcards/actions/flashcards", () => ({ generateFlashcardsAction: vi.fn() }));
 vi.mock("@/src/features/quizzes/actions/generate", () => ({ generateQuizAction: vi.fn() }));
-vi.mock("@/src/features/documents/actions/regenerate", () => ({ regenerateAllAction: vi.fn() }));
+vi.mock("@/src/features/documents/actions/regenerate", () => ({ checkRegenerateAction: vi.fn(), regeneratePartAction: vi.fn() }));
 // Parts of the page that have nothing to do with a price.
 vi.mock("@/src/ui/app/notice-toast", () => ({ NoticeToast: () => null }));
 vi.mock("@/src/features/documents/ui/detail/delete-document-dialog", () => ({ DeleteDocumentDialog: () => null }));

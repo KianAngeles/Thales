@@ -15,6 +15,7 @@ import {
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { estimateSizedChatTurn, type ChatDocumentSize } from "@/src/features/usage/domain/chat-message-price";
 import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/src/features/usage/domain/credits";
+import { REGENERATE_PARTS, type RegeneratePrices } from "@/src/features/documents/domain/regenerate";
 import {
   countReadableWords,
   keptStudySetCount,
@@ -258,6 +259,8 @@ const OUTPUT_TOKENS_PER_ITEM: Record<StudySetKind, number> = {
 /** What a study set is priced from, known before anything is generated. */
 export type StudySourceSize = {
   promptChars: number;
+  /** How much of that is a saved summary. */
+  summaryChars?: number;
   hasPdf: boolean;
   documentCount: number;
   /** Notes plus extracted text, never the summary. Null: it can't be counted. */
@@ -305,6 +308,7 @@ export function studySourceSize(
       (total, document) => total + documentChars(document),
       generationPromptOverheadChars,
     ),
+    summaryChars: present.reduce((total, document) => total + (document.summary?.length ?? 0), 0),
     hasPdf: present.some((document) => document.hasPdfSource),
     documentCount: present.length,
     readableWords,
@@ -336,6 +340,7 @@ export function storedSourceSize(record: StoredPdf & {
         extractedText,
         pdfPages,
       }),
+    summaryChars: record.summary?.length ?? 0,
     hasPdf: record.hasPdf,
     documentCount: 1,
     readableWords: documentWords({
@@ -395,12 +400,17 @@ export function estimateSummary(size: StudySourceSize): UsageEstimate {
 export type RegenerateAllParts = { summary: boolean; flashcards: number; quiz: number };
 
 /**
- * The hold each step of "Regenerate everything" takes, null for a step that
+ * The hold each part of "Regenerate everything" takes, null for a part that
  * won't run. Kept in one place with the price, so the two can't drift apart.
+ *
+ * The cards and the quiz leave out the saved summary. The first part writes a
+ * new one, and if that is longer they would cost more than the student agreed
+ * to. They are still made with it: Thales pays for the difference.
  */
 export function regenerateAllEstimates(size: StudySourceSize, parts: RegenerateAllParts) {
+  const unsummarised = { ...size, promptChars: size.promptChars - (size.summaryChars ?? 0) };
   const set = (kind: StudySetKind, items: number) =>
-    items > 0 ? estimateStudySet({ size, kind, count: keptStudySetCount(items) }) : null;
+    items > 0 ? estimateStudySet({ size: unsummarised, kind, count: keptStudySetCount(items) }) : null;
 
   return {
     summary: parts.summary ? estimateSummary(size) : null,
@@ -409,10 +419,16 @@ export function regenerateAllEstimates(size: StudySourceSize, parts: RegenerateA
   };
 }
 
-/** The most "Regenerate everything" can cost: the sum of its steps' holds. */
-export function regenerateAllPrice(size: StudySourceSize, parts: RegenerateAllParts): number {
-  return Object.values(regenerateAllEstimates(size, parts)).reduce(
-    (total, estimate) => total + (estimate?.credits ?? 0),
-    0,
+/** The most each part can cost, without the parts that won't run. */
+export function regeneratePrices(size: StudySourceSize, parts: RegenerateAllParts): RegeneratePrices {
+  const estimates = regenerateAllEstimates(size, parts);
+
+  return Object.fromEntries(
+    REGENERATE_PARTS.flatMap((part) => (estimates[part] ? [[part, estimates[part].credits]] : [])),
   );
+}
+
+/** The most "Regenerate everything" can cost: the sum of its parts' holds. */
+export function regenerateAllPrice(size: StudySourceSize, parts: RegenerateAllParts): number {
+  return Object.values(regeneratePrices(size, parts)).reduce((total, credits) => total + credits, 0);
 }

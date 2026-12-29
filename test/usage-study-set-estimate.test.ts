@@ -17,7 +17,9 @@ import {
   estimateChatTurn,
   estimateGeneration,
   estimateStudySet,
+  estimateSummary,
   regenerateAllPrice,
+  regeneratePrices,
   storedSourceSize,
   studySetOutputTokens,
   studySetPrices,
@@ -325,6 +327,32 @@ describe("the price of Regenerate everything", () => {
     expect(regenerateAllPrice(size, { ...nothing, flashcards: 1 })).toBe(
       estimateStudySet({ size, kind: "flashcards", count: 4 }).credits,
     );
+  });
+});
+
+describe("the prices of the parts of Regenerate everything", () => {
+  const parts = { summary: true, flashcards: 8, quiz: 12 };
+
+  it("add up to the one price, and leave out what isn't there", () => {
+    const size = studySourceSize([note(2_000)]);
+    const prices = regeneratePrices(size, parts);
+
+    expect(Object.keys(prices)).toEqual(["summary", "flashcards", "quiz"]);
+    expect(prices.summary! + prices.flashcards! + prices.quiz!).toBe(regenerateAllPrice(size, parts));
+    expect(regeneratePrices(size, { summary: false, flashcards: 0, quiz: 12 })).toEqual({ quiz: prices.quiz });
+  });
+
+  it("don't count the saved summary for the cards and the quiz, and never rise because of that", () => {
+    const without = studySourceSize([note(2_000)]);
+    const size = studySourceSize([{ ...note(2_000), summary: "s".repeat(30_000) }]);
+    const prices = regeneratePrices(size, parts);
+
+    expect(prices.flashcards).toBe(regeneratePrices(without, parts).flashcards);
+    expect(prices.quiz).toBe(regeneratePrices(without, parts).quiz);
+    expect(prices.summary).toBe(estimateSummary(size).credits);
+    // Made by themselves, they still count it.
+    expect(prices.flashcards).toBeLessThan(estimateStudySet({ size, kind: "flashcards", count: 8 }).credits);
+    expect(prices.quiz).toBeLessThan(estimateStudySet({ size, kind: "quiz", count: 12 }).credits);
   });
 });
 

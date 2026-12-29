@@ -270,7 +270,10 @@ const features: Record<string, () => Promise<unknown>> = {
   "asking again": () => post("research", { ...again, intent: "ask-again" }),
   "asking again using all": () => post("research", { ...again, intent: "ask-all" }),
   "a summary": async () => act((await import("@/src/features/documents/actions/summaries")).generateSummaryAction, { documentId: "notes" }),
-  "regenerating everything": async () => act((await import("@/src/features/documents/actions/regenerate")).regenerateAllAction, { documentId: "notes" }),
+  "regenerating everything": async () => {
+    const { regeneratePartAction } = await import("@/src/features/documents/actions/regenerate");
+    for (const part of ["summary", "flashcards", "quiz"] as const) await regeneratePartAction({ documentId: "notes", part, quotedCredits: Number(PRICE) });
+  },
   "flashcards": async () => act((await import("@/src/features/flashcards/actions/flashcards")).generateFlashcardsAction, { documentId: "paper", count: "10" }),
   "cards on missed questions": async () => act((await import("@/src/features/flashcards/actions/remediation")).generateRemediationFlashcardsAction, { attemptId: "attempt" }),
   "a quiz": async () => act((await import("@/src/features/quizzes/actions/generate")).generateQuizAction, { documentId: "notes", count: "10" }),

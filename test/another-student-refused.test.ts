@@ -268,7 +268,8 @@ const cases: Record<string, Call> = {
   updateSummaryAction: async (id) => (await summaries()).updateSummaryAction({}, form({ documentId: id("document"), content: "A summary rewritten by hand." })),
   uploadPdfDocumentAction: async (id) => (await uploads()).uploadPdfDocumentAction({}, form({ title: "New", uploadId: id("pass"), collectionId: id("collection") })),
   uploadPdfForComposerAction: async (id) => (await uploads()).uploadPdfForComposerAction({}, form({ uploadId: id("pass") })),
-  regenerateAllAction: async (id) => (await regenerate()).regenerateAllAction({} as never, form({ documentId: id("document"), quotedCredits: CREDITS })),
+  checkRegenerateAction: async (id) => (await regenerate()).checkRegenerateAction({ documentId: id("document"), prices: { summary: Number(CREDITS) } }),
+  regeneratePartAction: async (id) => (await regenerate()).regeneratePartAction({ documentId: id("document"), part: "summary", quotedCredits: Number(CREDITS) }),
   renameFlashcardDeckAction: async (id) => (await decks()).renameFlashcardDeckAction({}, form({ flashcardSetId: id("deck"), title: "New" })),
   deleteFlashcardDeckAction: async (id) => (await decks()).deleteFlashcardDeckAction(form({ flashcardSetId: id("deck") })),
   generateFlashcardsAction: async (id) => (await flashcards()).generateFlashcardsAction({}, form({ documentId: id("document"), count: "10", quotedCredits: CREDITS })),
@@ -376,7 +377,7 @@ const cases: Record<string, Call> = {
 
 /** These change nothing even for the owner: they read, or their lookup is offline here. */
 const reads = new Set([
-  "quoteCollectionQuizAction", "quoteAiDetailsAction", "listLibraryForProjectAction", "createOutlineAction", "confirmSectionDraftModeAction",
+  "quoteCollectionQuizAction", "checkRegenerateAction", "quoteAiDetailsAction", "listLibraryForProjectAction", "createOutlineAction", "confirmSectionDraftModeAction",
   "GET documents/[documentId]/export", "GET uploads/documents/[documentId]/file", "GET research/[projectId]/export", "GET study-partner/widget",
   "POST research/messages/quote", "POST research/search", "POST research/chat-papers/more",
 ]);
