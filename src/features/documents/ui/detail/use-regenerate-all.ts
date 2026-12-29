@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import {
   checkRegenerateAction,
   regeneratePartAction,
@@ -20,6 +20,9 @@ import {
 import { PRICE_CHANGED_MESSAGE } from "@/src/features/documents/domain/study-set-size";
 import { useSetRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
 import { isActionPending, tellRouter, trackAction } from "@/src/ui/app/pending-actions";
+
+/** The longest a new page is waited for before the next part, in milliseconds. */
+const NEW_PAGE_LIMIT = 10_000;
 
 const partsOf = (prices: RegeneratePrices) => REGENERATE_PARTS.filter((part) => prices[part] !== undefined);
 
@@ -72,6 +75,9 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
   const current = useRef<{ left: boolean; pathname: string } | null>(null);
   /** Ended with the page, and what waits for the connection with it. */
   const mounted = useRef(new AbortController());
+  /** Changes together with the page that a refresh brings. */
+  const [pagesDrawn, setPagesDrawn] = useState(0);
+  const pageDrawn = useRef<(() => void) | null>(null);
   // By value: the page sends the same prices again whenever it is drawn, and
   // that must not undo a newer quote.
   const pagePriceKey = JSON.stringify(pagePrices);
@@ -110,6 +116,8 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
     };
   }, []);
 
+  useEffect(() => pageDrawn.current?.(), [pagesDrawn]);
+
   const prices = quotes ?? pagePrices;
 
   function show(next: boolean) {
@@ -141,6 +149,34 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
     } else {
       window.addEventListener("online", () => void refreshWhenReachable(), { once: true, signal });
     }
+  }
+
+  /**
+   * Refreshes the page, and ends once the new one is on screen.
+   *
+   * Next puts a server action that is running in the same state as the page, so
+   * a page that isn't drawn yet stays away until that action ends. Sending the
+   * next part too early would hide this one's result for all that time.
+   */
+  function drawNewPage({ signal } = mounted.current) {
+    return new Promise<void>((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", end);
+        if (pageDrawn.current === end) pageDrawn.current = null;
+        resolve();
+      };
+      // A page that is slow or never comes doesn't stop the run.
+      const timer = setTimeout(end, NEW_PAGE_LIMIT);
+
+      signal.addEventListener("abort", end);
+      pageDrawn.current = end;
+      // One transition: React shows the count only together with the page.
+      startTransition(() => {
+        router.refresh();
+        setPagesDrawn((count) => count + 1);
+      });
+    });
   }
 
   /** Asks the server about every part before the first. True when they can run. */
@@ -192,9 +228,13 @@ export function useRegenerateAll(documentId: string, pagePrices: RegeneratePrice
       } else if (!run.left) {
         // The tab the student opened meanwhile, or the refresh puts the old
         // address back. This can drop the new page that came with the answer, so
-        // that is asked for again. Before the next part, or it would wait behind it.
+        // that is asked for again.
         tellRouter();
-        router.refresh();
+        const drawn = drawNewPage();
+
+        if (!stopped && index < parts.length - 1) {
+          await drawn;
+        }
       }
     }
 
