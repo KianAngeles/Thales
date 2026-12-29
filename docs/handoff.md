@@ -1729,13 +1729,17 @@ usage entry marks the fallback counts. Complexity scoring in
 - `studySetPrices` and `estimateStudySet` in
   `src/features/usage/domain/estimates.ts` price both the page and the hold.
   The server prices the source again on submit and runs nothing if the price
-  went up. A set is charged at most the price shown, and 0 if it fails. A quiz
-  made in chat shows no price and isn't capped, but a failed one also costs 0.
+  went up. A set is charged at most the price shown, and 0 if it fails. So is a
+  quiz made in chat, whose price is on the offer's button.
+- A chat message is charged at most the price it holds, in Study Partner, the
+  small window and project chat. The hold is the estimate for that exact
+  message, with the real pages of a PDF read for it. The line under the box is
+  a guide: a first message that counts a PDF's pages can hold more than it said.
 - `OUTPUT_TOKENS_PER_ITEM` (50 per card, 120 per question) was measured on
   2026-12-23 on a long source. Measure again when a model changes.
 - Capped sets store the charged credits on their `UsageEntry`. The real cost
-  is in the `[usage] quote cap applied` log line. Section Draft, paper details
-  and "ask again" still store the uncapped usage.
+  is in the `[usage] quote cap applied` log line. So do chat messages, "ask
+  again" and paper details. Only section Draft stores the uncapped usage.
 - Groq sometimes rejects its own JSON (`json_validate_failed`). For cards and
   questions, `src/lib/ai/providers/index.ts` reads the rejected text and
   `document-generation.ts` keeps the good items. That text is never logged.
@@ -1766,7 +1770,8 @@ usage entry marks the fallback counts. Complexity scoring in
 ### Calibration
 
 `UsageEntry` keeps `estimatedCredits` next to `actualCredits` precisely so the
-weights can be fitted from real traffic. First thing worth looking at:
+weights can be fitted from real traffic. A capped turn stores its charge there,
+so for those use the entry's tokens or the log line. First thing worth looking at:
 `OUTPUT_FILL` (0.6) is the largest error source for short chats — a real reply
 of 31 output tokens against a 2048 ceiling currently reserves ~7x what it
 costs. The hold is released when the turn settles. Until then it can make the

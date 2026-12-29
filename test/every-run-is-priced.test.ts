@@ -4,8 +4,9 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 // Outside ordinary chat messages, no click spends a credit the student wasn't
-// shown first, or more than they were shown, and a failed run is free. This
-// reads every call that takes credits and fails until it keeps that promise.
+// shown first, or more than they were shown, and a failed run is free. A chat
+// message shows only a guide, but never costs more than the price it holds.
+// This reads every call that takes credits and fails until it keeps that promise.
 
 const METER = "src/features/usage/server/meter";
 const RUNS = new Set(["runMetered", "beginMeteredTurn"]);
@@ -15,10 +16,10 @@ const HOW_TO_FIX = [
   "2. In the call's options: capChargeAtHold: true, storeChargedCredits: true and, for runMetered, waiveOnFailure: true.",
   "   With beginMeteredTurn, give every settle() a `waive` that is true when the student got nothing.",
   "3. Save the result inside the metered work, so a failed save is free.",
-  "src/features/documents/actions/summaries.ts is a short example. Only an ordinary chat message may go on CHAT_MESSAGES instead.",
+  "src/features/documents/actions/summaries.ts is a short example. Only an ordinary chat message may go on CHAT_MESSAGES instead, and it still needs both caps in 2.",
 ].join("\n");
 
-/** Calls with no price to agree to. Ordinary chat messages only: ask before adding anything else. */
+/** Calls with no price to agree to, still capped at their hold. Ordinary chat messages only: ask before adding anything else. */
 const CHAT_MESSAGES: Record<string, { calls: number; reason: string }> = {
   "app/api/study-partner/messages/route.ts": {
     calls: 1, reason: "A Study Partner message. The line under the box says what one can cost.",
@@ -39,6 +40,8 @@ const OWN_STORED_CREDITS: Record<string, string> = {
 type File = { path: string; text: string };
 type Exceptions = typeof CHAT_MESSAGES;
 type Call = { file: string; line: number; name: string; problems: string[]; chat: boolean };
+const NO_CAP = "no capChargeAtHold: true";
+const NO_STORED_CHARGE = "no storeChargedCredits: true";
 
 const bare = (node: ts.Expression): ts.Expression =>
   ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isAwaitExpression(node)
@@ -175,8 +178,8 @@ function problemsOf(path: string, call: ts.CallExpression, name: string): string
 
   return [
     ...(checksThePriceFirst(call) ? [] : ["nothing checks the shown price before it"]),
-    ...(isTrue(options?.get("capChargeAtHold")) ? [] : ["no capChargeAtHold: true"]),
-    ...(isTrue(stored) || ownStored ? [] : ["no storeChargedCredits: true"]),
+    ...(isTrue(options?.get("capChargeAtHold")) ? [] : [NO_CAP]),
+    ...(isTrue(stored) || ownStored ? [] : [NO_STORED_CHARGE]),
     ...(name === "runMetered"
       ? isTrue(options?.get("waiveOnFailure")) ? [] : ["no waiveOnFailure: true"]
       : settlesFreeOnFailure(call) ? [] : ["a settle() without `waive`"]),
@@ -239,8 +242,8 @@ function unpricedRuns(files: File[], exceptions: Exceptions = {}): string {
     const { path } = files[index]!;
     const allowed = Object.hasOwn(exceptions, path) ? exceptions[path]!.calls : 0;
     const failing = calls.filter(({ problems }) => problems.length > 0);
-    if (failing.length === allowed && failing.every(({ chat }) => chat)) continue;
-    if (allowed > 0) wrong.push(`${path} may hold ${allowed} ordinary chat message (UsageFeature.CHAT) and nothing else unpriced; it has ${failing.length} unpriced:`);
+    if (failing.length === allowed && failing.every(({ chat, problems }) => chat && !problems.includes(NO_CAP) && !problems.includes(NO_STORED_CHARGE))) continue;
+    if (allowed > 0) wrong.push(`${path} may hold ${allowed} ordinary chat message (UsageFeature.CHAT), capped at its hold, and nothing else unpriced; it has ${failing.length} unpriced:`);
     wrong.push(...failing.map(({ file, line, name, problems }) => `${file}:${line} ${name}: ${problems.join("; ")}`));
   }
   for (const path of Object.keys(exceptions)) {
@@ -368,8 +371,11 @@ describe("what this test refuses", () => {
 
   it("anything but one chat message in a file on the list", () => {
     const list = { "src/chat.ts": { calls: 1, reason: "chat" } };
-    const message = imports + action("await runMetered({ feature: UsageFeature.CHAT, estimate }, work);");
+    const message = imports + action("await runMetered({ feature: UsageFeature.CHAT, estimate, capChargeAtHold: true, storeChargedCredits: true }, work);");
     expect(judge(message, "src/chat.ts", list)).toBe("");
+    for (const option of ["capChargeAtHold", "storeChargedCredits"]) {
+      expect(judge(message.replace(`, ${option}: true`, ""), "src/chat.ts", list)).toContain(`no ${option}: true`);
+    }
     expect(judge(message + action(check + run, "priced"), "src/chat.ts", list)).toBe("");
     expect(judge(message + action(run, "other"), "src/chat.ts", list)).toContain("it has 2 unpriced");
     expect(judge(imports + action(run), "src/chat.ts", list)).toContain("nothing else unpriced");

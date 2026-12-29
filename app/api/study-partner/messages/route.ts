@@ -367,13 +367,12 @@ export async function POST(request: NextRequest) {
 
   // Sized from what is actually about to be sent — the message, the history
   // window, and any attached document — none of which comes from the client
-  // as a number it could shrink.
+  // as a number it could shrink. A PDF read for this message counts at its
+  // real pages, so this can be more than the line under the box said.
   const estimate = estimateChatTurn({
     message,
     history,
-    // This message may have just read the PDF and counted its pages. The line
-    // beside the box was priced before that, so this message is too.
-    document: documentContext && { ...documentContext, pageCount: attachedDocument?.pageCount },
+    document: documentContext,
     navigation,
   });
 
@@ -385,6 +384,9 @@ export async function POST(request: NextRequest) {
       timeZone: appUser.timeZone,
       feature: UsageFeature.CHAT,
       estimate,
+      // The message never costs more than the price it held.
+      capChargeAtHold: true,
+      storeChargedCredits: true,
       needsGemini: needsGemini(documentContext),
     });
   } catch (error) {

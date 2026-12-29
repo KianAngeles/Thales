@@ -7,7 +7,8 @@ import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { createDatabase } from "./support/database";
 import { makePdf } from "./support/pdf";
 
-// The line under the chat box against the hold the real routes take. The
+// The line under the chat box against the hold the real routes take. It is a
+// guide: a first message that counts a PDF's pages can hold more. The
 // loaders, the prompts, the estimates and the schema are real; sign-in, file
 // storage and the meter are faked, and no AI is asked.
 
@@ -164,18 +165,19 @@ describe("Study Partner", () => {
   });
 
   it("counts the most a PDF nobody has read yet can add, since the first message reads it", async () => {
-    mocks.pdf = makePdf({ text: "sleep and memory ".repeat(5), pages: 120 });
+    // At more pages than this, the pages count for more than any text.
+    mocks.pdf = makePdf({ text: "sleep and memory ".repeat(20), pages: 38 });
     await addDocument({ ...pdf, fileSizeBytes: mocks.pdf.length });
     const { listDocumentAttachmentOptionsForCurrentUser } = await import("@/src/features/study-partner/server/sessions");
     const { chatMessagePrice } = await import("@/src/features/usage/domain/chat-message-price");
     const [listed] = await listDocumentAttachmentOptionsForCurrentUser();
     const held = await hold("study-partner", { message: worst, documentId: "doc" });
 
-    expect((await prisma.document.findUniqueOrThrow({ where: { id: "doc" } })).extractedText!.length).toBeGreaterThan(8_000);
+    expect((await prisma.document.findUniqueOrThrow({ where: { id: "doc" } })).extractedText!.length).toBeGreaterThan(4_000);
     expect(held!.credits).toBeLessThanOrEqual(chatMessagePrice({ provider: "GEMINI", historyChars: 0, document: listed!.chatSize! }));
   });
 
-  it.each(["the streaming route", "the server action"])("holds a first message at the pages known before it, though reading the PDF counts them: %s", async (way) => {
+  it.each(["the streaming route", "the server action"])("holds a first message at the real pages, which reading the PDF for it counted: %s", async (way) => {
     // 120 pages that its size makes look like one.
     mocks.pdf = makePdf({ text: "sleep and memory ".repeat(5), pages: 120 });
     await addDocument({ ...pdf, fileSizeBytes: 40_000 });
@@ -200,8 +202,8 @@ describe("Study Partner", () => {
     }) });
 
     expect(row.pageCount).toBe(120);
-    expect(held).toEqual(at(null));
-    expect(held!.credits).toBeLessThan(at(120).credits);
+    expect(held).toEqual(at(120));
+    expect(held!.credits).toBeGreaterThan(at(null).credits);
   });
 
   it("never loads a document's text to size it, and lists nothing when signed out", async () => {

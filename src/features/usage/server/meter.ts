@@ -265,7 +265,7 @@ type MeteredTurnInput = {
   timeZone: string | null | undefined;
   feature: UsageFeature;
   estimate: UsageEstimate;
-  /** Promise to absorb usage above this turn's server-calculated hold. */
+  /** Promise to absorb usage above this turn's server-calculated hold. Every turn makes it. */
   capChargeAtHold?: boolean;
   /**
    * Store the charge on the entry instead of what the providers used, so the

@@ -288,7 +288,7 @@ export async function releaseReservation(input: {
  * Entry and period move together in one statement. The RESERVED predicate is
  * the idempotency key: a retry, expiry race, or simultaneous settle can win
  * once only. The entry keeps all provider usage, except that a waived turn
- * settles at 0 credits and a capped study set at its charge. The period
+ * settles at 0 credits and a capped turn at its charge. The period
  * receives the charge, which may be lower when a turn has a quoted maximum.
  */
 export async function settleReservation(input: {

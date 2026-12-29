@@ -325,7 +325,7 @@ describe("POST /api/research/messages, intent ask-again", () => {
     nothingWritten();
   });
 
-  it("caps the charge at the hold, and stores that charge, for an ask-again turn only", async () => {
+  it("caps the charge at the hold, and stores that charge, for an ask-again turn and an ordinary message", async () => {
     await ask();
     expect(mocks.beginTurn.mock.calls[0][0]).toMatchObject({ capChargeAtHold: true, storeChargedCredits: true });
     mocks.beginTurn.mockClear();
@@ -333,8 +333,7 @@ describe("POST /api/research/messages, intent ask-again", () => {
       method: "POST",
       body: JSON.stringify({ projectId: project, sessionId: "chat-1", message: "And naps?" }),
     })));
-    // An ordinary message is metered exactly as it always was.
-    expect(Object.keys(mocks.beginTurn.mock.calls[0][0]).sort()).toEqual(["estimate", "feature", "needsGemini", "timeZone", "userId"]);
+    expect(mocks.beginTurn.mock.calls[0][0]).toMatchObject({ capChargeAtHold: true, storeChargedCredits: true });
   });
 
   it.each(["ask-again", "ask-all"])("%s: a made-up price can only stop it, never change what it holds", async (intent) => {

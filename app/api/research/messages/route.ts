@@ -231,7 +231,8 @@ async function runMeteredReply(input: ReplyInput) {
     turn = await (askAgain
       // The student confirmed "up to N credits"; an ask-again turn never costs more.
       ? beginMeteredTurn({ ...meterInput, capChargeAtHold: true, storeChargedCredits: true })
-      : beginMeteredTurn(meterInput));
+      // An ordinary message never costs more than the price it held.
+      : beginMeteredTurn({ ...meterInput, capChargeAtHold: true, storeChargedCredits: true }));
   } catch (error) {
     if (isUsageLimitError(error)) {
       return finalizeResponse(

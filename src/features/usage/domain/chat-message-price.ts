@@ -47,7 +47,12 @@ export const PRICED_MESSAGE_CHARS = 2_000;
 // priced here does both: no other of this length holds more.
 const dearestMessage = "compare ``` ".padEnd(PRICED_MESSAGE_CHARS, "x");
 
-/** The most the next message can cost, up to the next 5: a guide, not a quote. */
+/**
+ * What the next message can cost, up to the next 5: a guide, not a quote. The
+ * message is charged at most its own hold, which is higher than this only for a
+ * message longer than the one priced here, or one that itself reads a PDF and
+ * finds more pages than its size suggested.
+ */
 export function chatMessagePrice(sizes: ChatTurnSizes) {
   return Math.ceil(estimateSizedChatTurn({ ...sizes, message: dearestMessage }).credits / 5) * 5;
 }

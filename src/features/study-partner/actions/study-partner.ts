@@ -166,9 +166,11 @@ export async function sendStudyPartnerMessageAction(
         estimate: estimateChatTurn({
           message,
           history,
-          // As in the streaming route: the count the price was shown with.
-          document: documentContext && { ...documentContext, pageCount: attachedDocument?.pageCount },
+          document: documentContext,
         }),
+        // As in the streaming route.
+        capChargeAtHold: true,
+        storeChargedCredits: true,
         needsGemini: needsGemini(documentContext),
       },
       async () => {
