@@ -41,7 +41,7 @@ type Answer = { rows: unknown[] };
 type Client = { query(...args: unknown[]): Promise<Answer> };
 
 /** What went to the database and what came back, counted at the driver. */
-const read = { statements: 0, bytes: 0, texts: [] as string[], fail: null as null | ((sql: string) => boolean) };
+const read = { statements: 0, bytes: 0, texts: [] as string[], fail: null as null | ((sql: string) => boolean), before: null as null | ((sql: string) => Promise<unknown> | undefined) };
 
 function count(client: Client) {
   const query = client.query.bind(client);
@@ -50,6 +50,13 @@ function count(client: Client) {
     read.statements += 1;
     read.texts.push(sql);
     const seen = (result?: Answer) => { read.bytes += Buffer.byteLength(JSON.stringify(result?.rows ?? [])); };
+    const waiting = read.before?.(sql);
+    if (waiting) {
+      // Something happens in the library just before this is read.
+      const go = () => query(...args) as unknown as Promise<Answer>;
+      const answer = waiting.then(go);
+      return (typeof args.at(-1) === "function" ? undefined : answer) as never;
+    }
     const refused = read.fail?.(sql) ? new Error(`lost the connection reading ${ODD}`) : null;
     const done = args.at(-1);
     if (typeof done === "function") {
@@ -77,7 +84,7 @@ const servers: { close(): Promise<void> }[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const one of servers.splice(0)) await one.close(); });
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-  read.fail = null;
+  read.fail = read.before = null;
   for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
   await db.exec('TRUNCATE "User", "RateLimitBucket" CASCADE');
   await prisma.user.create({ data: {
@@ -331,6 +338,77 @@ describe("export everything", () => {
     expect(library.quizSets!.map(({ id, questions, attempts }) => [id, questions.map((question) => question.id), attempts])).toEqual([["quiz1", ["new-question-0", "new-question-1"], []]]);
     expect(library.chatSessions!.map(({ id, messages }) => [id, messages.length])).toEqual([["chat2", 0]]);
     expect(ids("researchSections")).toEqual(["sec2", "sec3", "sec1", "sec0"]);
+  });
+
+  /** `count` decks and quizzes of 30, oldest first: d001 with d001-01 to d001-30, and q001 the same. */
+  const manyDecks = (count: number) => db.exec(`
+    INSERT INTO "Collection" (id, "userId", name, "createdAt", "updatedAt") SELECT 'k' || n, 'sam', 'k' || n, now(), now() FROM generate_series(1, ${count}) n;
+    INSERT INTO "FlashcardSet" (id, "userId", title, "createdAt", "updatedAt") SELECT 'd' || lpad(n::text, 3, '0'), 'sam', '', timestamp '2026-01-01' + n * interval '1 second', now() FROM generate_series(1, ${count}) n;
+    INSERT INTO "QuizSet" (id, "userId", title, model, "collectionId", "createdAt", "updatedAt") SELECT 'q' || lpad(n::text, 3, '0'), 'sam', '', 'm', 'k' || n, timestamp '2026-01-01' + n * interval '1 second', now() FROM generate_series(1, ${count}) n;
+    INSERT INTO "Flashcard" (id, "flashcardSetId", prompt, answer, position, "createdAt") SELECT s.id || '-' || lpad(n::text, 2, '0'), s.id, '', '', n, s."createdAt" FROM "FlashcardSet" s, generate_series(1, 30) n WHERE s."userId" = 'sam';
+    INSERT INTO "QuizQuestion" (id, "quizSetId", prompt, choices, "correctChoice", explanation, position, "createdAt") SELECT s.id || '-' || lpad(n::text, 2, '0'), s.id, '', '{a,b,c,d}', 0, '', n, s."createdAt" FROM "QuizSet" s, generate_series(1, 30) n WHERE s."userId" = 'sam';
+  `);
+  /** Made again, as the app does it: the old ones deleted and new ones made, in one step. */
+  const makeAgain = (ids: string[]) => db.exec(ids.map((id) => `BEGIN;
+    DELETE FROM "Flashcard" WHERE "flashcardSetId" = '${id}'; DELETE FROM "QuizQuestion" WHERE "quizSetId" = '${id}';
+    INSERT INTO "Flashcard" (id, "flashcardSetId", prompt, answer, position, "createdAt") SELECT 'new-' || id, id, '', '', 0, timestamp '2026-12-29 18:00' FROM "FlashcardSet" WHERE id = '${id}';
+    INSERT INTO "QuizQuestion" (id, "quizSetId", prompt, choices, "correctChoice", explanation, position, "createdAt") SELECT 'new-' || id, id, '', '{a,b,c,d}', 0, '', 0, timestamp '2026-12-29 18:00' FROM "QuizSet" WHERE id = '${id}';
+    COMMIT;`).join("\n"));
+  type Library = Record<string, { id: string; cards: { id: string }[]; questions: { id: string }[] }[]>;
+  /** What each deck and quiz came with: its old thirty, or the ids there are. */
+  const contents = (all: Uint8Array[]) => {
+    const { flashcardSets, quizSets } = JSON.parse(joined(all)) as Library;
+    return Object.fromEntries([...flashcardSets!, ...quizSets!].map(({ id, cards, questions }) => {
+      const inside = (cards ?? questions).map((child) => child.id);
+      return [id, inside.length === 30 && inside.every((child) => child.startsWith(`${id}-`)) ? 30 : inside];
+    }));
+  };
+
+  it("has the new cards and questions of what is made again, listed at the start or during the download", async () => {
+    await longDocuments(12);
+    await manyDecks(80);
+    const again = ["d005", "d079", "q005", "q079"];
+    const got = contents(await pieces(await (await everything())(request()), async (n) => { if (n === 3) await makeAgain(again); }));
+
+    expect(Object.keys(got)).toHaveLength(160);
+    expect(got).toEqual({ ...Object.fromEntries(Object.keys(got).map((id) => [id, 30])), ...Object.fromEntries(again.map((id) => [id, [`new-${id}`]])) });
+  });
+
+  // 30 cards at a time, so the 1,000th is in the middle of the 34th deck, and the 2,000th in that of the 67th.
+  it.each([
+    ["a second read of the records", "d034", 'FROM "public"."Flashcard"', ["new-d034"]],
+    ["a second list, with the deck half in the first", "d067", 'FROM "Flashcard" t', ["new-d067"]],
+    ["a second list, with the deck already written", "d066", 'FROM "Flashcard" t', 30],
+    ["a second list, with only its first card in the first", "d067", 'FROM "Flashcard" t', ["new-d067"], 19],
+  ])("never has a part of a deck made again just before %s", async (_when, deck, sql, expected, extra = 0) => {
+    await manyDecks(80);
+    if (extra) await db.exec(`
+      INSERT INTO "FlashcardSet" (id, "userId", title, "createdAt", "updatedAt") VALUES ('extra', 'sam', '', timestamp '2025-01-01', now());
+      INSERT INTO "Flashcard" (id, "flashcardSetId", prompt, answer, position, "createdAt") SELECT 'extra-' || n, 'extra', '', '', n, timestamp '2025-01-01' FROM generate_series(1, ${extra}) n;`);
+    let reads = 0;
+    read.before = (text) => (text.includes(sql) && (reads += 1) === 2 ? makeAgain([deck]) : undefined);
+    const got = contents(await pieces(await (await everything())(request())));
+
+    expect(reads).toBeGreaterThan(1);
+    expect(got[deck]).toEqual(expected);
+    expect(Object.entries(got).filter(([id, inside]) => inside !== 30 && id !== "extra").map(([id]) => id)).toEqual(expected === 30 ? [] : [deck]);
+  });
+
+  it("asks nothing more for thousands of decks, quizzes, chats and days with nothing in them", async () => {
+    await everyKind();
+    const run = async () => { read.statements = 0; const library = await (await (await everything())(request())).json() as Library; return { library, statements: read.statements }; };
+    const before = await run();
+    await db.exec(`
+      INSERT INTO "FlashcardSet" (id, "userId", title, "createdAt", "updatedAt") SELECT 'x' || n, 'sam', '', timestamp '2026-01-01', now() FROM generate_series(1, 5000) n;
+      INSERT INTO "ChatSession" (id, "userId", title, "createdAt", "updatedAt") SELECT 'x' || n, 'sam', '', timestamp '2026-01-01', now() FROM generate_series(1, 5000) n;
+      INSERT INTO "UsagePeriod" (id, "userId", "dayKey", "periodEnd", "createdAt", "updatedAt") SELECT 'x' || n, 'sam', 'x' || n, now(), timestamp '2026-01-01', now() FROM generate_series(1, 5000) n;
+    `);
+    const after = await run();
+    for (const key of ["flashcardSets", "chatSessions", "usagePeriods"]) expect(after.library[key]!.length - before.library[key]!.length, key).toBe(5_000);
+    const more = after.statements - before.statements;
+    process.stdout.write(`\n5,000 empty decks, chats and days each: ${more} more statements\n`);
+    // Reading 15,000 records themselves: lists of 2,000 and pages of 1,000.
+    expect(more).toBeLessThanOrEqual(3 * (2 + 5));
   });
 
   it("holds no card twice when a deck whose ids take two reads is made again", async () => {

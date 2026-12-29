@@ -67,12 +67,16 @@ const name = (value: string) => Prisma.raw(`"${value}"`);
 // time zone gets between.
 const moment = (column: Prisma.Sql) => Prisma.sql`to_char(${column}, 'YYYY-MM-DD HH24:MI:SS.MS')`;
 
+/** Where a page of the index ended. `whole`: with the last id inside its parent. */
+type Last = IndexRow & { whole?: boolean };
+
 /**
  * The next ids after `last`, in order. Everything there is counts at first;
- * further on, only what existed when the download began. With `parent`, only the
- * ids inside that one record.
+ * further on, only what existed when the download began. Except inside a parent
+ * whose ids were not listed yet: those count as they are now, since a deck made
+ * again has only new cards. With `parent`, only the ids inside that one record.
  */
-function readIndex(list: JsonList, nested: Nested | undefined, userId: string, began: Date, last?: IndexRow, parent?: string) {
+function readIndex(list: JsonList, nested: Nested | undefined, userId: string, began: Date, last?: Last, parent?: string) {
   const { table, newestFirst, then } = nested ?? list;
   const thenBy = then ? Prisma.sql`t.${name(then)}` : Prisma.sql`0::int`;
   const id = Prisma.sql`t.id COLLATE "C"`;
@@ -81,16 +85,17 @@ function readIndex(list: JsonList, nested: Nested | undefined, userId: string, b
   const from = nested
     ? Prisma.sql`${name(table)} t JOIN ${name(list.table)} p ON p.id = t.${name(nested.parent)} WHERE p."userId" = ${userId} ${parent === undefined ? Prisma.empty : Prisma.sql`AND p.id = ${parent}`}`
     : Prisma.sql`${name(table)} t WHERE t."userId" = ${userId}`;
-  const keys = nested
-    ? Prisma.sql`p."createdAt", ${parentId}, t."createdAt", ${thenBy}, ${id}`
-    : Prisma.sql`t."createdAt", ${thenBy}, ${id}`;
-  const lastKeys = last && (nested
-    ? Prisma.sql`${last.parentAt}::text::timestamp, ${last.parentId}, ${last.at}::text::timestamp, ${last.then}::int, ${last.id}`
-    : Prisma.sql`${last.at}::text::timestamp, ${last.then}::int, ${last.id}`);
-  const after = lastKeys
-    ? Prisma.sql`AND (${keys}) ${newestFirst ? Prisma.sql`<` : Prisma.sql`>`} (${lastKeys})
-        AND t."createdAt" <= ${began.toISOString().slice(0, -1)}::text::timestamp`
-    : Prisma.empty;
+  const own = Prisma.sql`t."createdAt", ${thenBy}, ${id}`;
+  const parents = Prisma.sql`p."createdAt", ${parentId}`;
+  const keys = nested ? Prisma.sql`${parents}, ${own}` : own;
+  // Further in the same list, or in the same parent.
+  const further = last && Prisma.sql`(${own}) ${newestFirst ? Prisma.sql`<` : Prisma.sql`>`} (${last.at}::text::timestamp, ${last.then}::int, ${last.id})
+        AND t."createdAt" <= ${began.toISOString().slice(0, -1)}::text::timestamp`;
+  const nextParents = last && nested && Prisma.sql`(${parents}) > (${last.parentAt}::text::timestamp, ${last.parentId})`;
+  const after = !last ? Prisma.empty
+    : !nextParents ? Prisma.sql`AND ${further}`
+    : last.whole ? Prisma.sql`AND ${nextParents}`
+    : Prisma.sql`AND (${nextParents} OR (p.id = ${last.parentId} AND ${further}))`;
   const order = !nested && list.orderBy
     ? list.orderBy
     : newestFirst ? Prisma.sql`t."createdAt" DESC, ${id} DESC` : keys;
@@ -111,6 +116,17 @@ function readIndex(list: JsonList, nested: Nested | undefined, userId: string, b
 /** Without its row when it was deleted since the index was read. */
 type Found = { index: IndexRow; row?: Row };
 
+/**
+ * Where the parent of the id at `at` begins, `start` at the earliest. No page
+ * ends inside a parent that fits in one: a deck made again between two reads
+ * would come with a part of its old cards.
+ */
+function parentStart(index: IndexRow[], start: number, at: number) {
+  let first = at;
+  while (first > start && index[first - 1]!.parentId === index[at]!.parentId) first -= 1;
+  return first;
+}
+
 /** One list's records in order, about 1 MB in memory at a time. */
 async function* records(input: {
   list: JsonList; nested?: Nested; userId: string; began: Date; signal: AbortSignal; first: IndexRow[]; parent?: string;
@@ -118,10 +134,24 @@ async function* records(input: {
   const { list, nested, userId, signal } = input;
 
   for (let index = input.first; index.length > 0;) {
+    const more = index.length >= INDEX_ROWS && !list.orderBy;
+    let whole = false;
+    if (nested && more) {
+      // The last parent may go on after this page: it is listed again with the
+      // next one, unless it is alone here.
+      const cut = parentStart(index, 0, index.length - 1);
+      whole = cut > 0;
+      if (whole) index = index.slice(0, cut);
+    }
+
     for (let start = 0, end; start < index.length; start = end) {
       let bytes = index[start]!.bytes ?? 0;
       end = start + 1;
       while (end < index.length && end - start < PAGE_ROWS && (bytes += index[end]!.bytes ?? 0) <= PAGE_BYTES) end += 1;
+      if (nested && end < index.length) {
+        const cut = parentStart(index, start, end);
+        if (cut > start) end = cut;
+      }
 
       signal.throwIfAborted();
       const page = index.slice(start, end);
@@ -135,9 +165,9 @@ async function* records(input: {
       }
     }
 
-    if (index.length < INDEX_ROWS || list.orderBy) return;
+    if (!more) return;
     signal.throwIfAborted();
-    index = await readIndex(list, nested, userId, input.began, index.at(-1), input.parent);
+    index = await readIndex(list, nested, userId, input.began, { ...index.at(-1)!, whole }, input.parent);
   }
 }
 
