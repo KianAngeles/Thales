@@ -220,7 +220,7 @@ it("guard: Study Partner chat still rewrites the draft into house style", async 
   serve({ groq: answer(() => sse(text("**Rewritten**"), text("", "stop")), "Okay so a draft") });
   let reply = "";
   await runMetered({
-    userId: "owner", timeZone: "UTC", feature: "CHAT", estimate: { credits: 5, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
+    userId: "owner", timeZone: "UTC", startedAt: Date.now(), feature: "CHAT", estimate: { credits: 5, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
   }, async () => {
     for await (const event of streamStudyPartnerReply({ message: "What is sleep?", history: [] })) {
       if (event.type === "chunk") reply += event.text;

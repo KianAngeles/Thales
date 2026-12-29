@@ -25,7 +25,7 @@ vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`redirect ${url}`); }, notFound: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 const user = { id: "sam", timeZone: "UTC", displayName: "Sam" };
-vi.mock("@/src/server/auth/session", () => ({ requireOnboardedAppUser: async () => user, getOptionalOnboardedAppUser: async () => user }));
+vi.mock("@/src/server/auth/session", () => ({ requireOnboardedAppUser: async () => { mocks.beforeTurn(); return user; }, getOptionalOnboardedAppUser: async () => user }));
 vi.mock("@/src/server/guards/rate-limit", () => ({ checkRateLimit: async () => { mocks.beforeTurn(); return { ok: true }; }, rateLimits: {}, retryAfterSeconds: () => 1 }));
 vi.mock("@/src/lib/supabase/server", () => ({ createServerSupabaseClient: async () => ({}) }));
 vi.mock("@/src/server/guards/require-api-user", () => ({
@@ -162,11 +162,11 @@ describe.each(Object.keys(places) as Place[])("a message in %s", (place) => {
 
   it("asks nobody and holds nothing when the work before it took the time", async () => {
     ais({ gemini: emptyTooLate });
-    if (place === "the server action") return; // It has no rate limit to be slow in here.
     mocks.beforeTurn = () => later(226);
     const { status, events } = await places[place]();
 
-    expect(status).toBe(503);
+    // An action has no status of its own.
+    expect(status).toBe(place === "the server action" ? 200 : 503);
     expect(events[0]!.message).toBe(SENTENCE);
     expect(asked).toEqual([]);
     expect(await prisma.usageEntry.count()).toBe(1);

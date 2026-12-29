@@ -35,6 +35,7 @@ const estimate = {
   complexityScore: 1,
 };
 const writingTurn = {
+  get startedAt() { return Date.now(); },
   userId: "user-1",
   timeZone: "UTC",
   feature: UsageFeature.RESEARCH_WRITING,
@@ -58,6 +59,15 @@ const snapshot = {
   band: "low" as const,
 };
 
+it("doesn't compile without the start of the student's request", () => {
+  type Input = Parameters<typeof beginMeteredTurn>[0];
+  const { startedAt, ...withoutStart } = writingTurn;
+  // @ts-expect-error `startedAt` is required.
+  const refused: Input = withoutStart;
+  const taken: Input = { ...withoutStart, startedAt };
+  expect(Object.keys(taken)).toEqual([...Object.keys(refused), "startedAt"]);
+});
+
 describe("usage reservation lifecycle", () => {
   beforeEach(() => {
     Object.values(mocks).forEach((mock) => mock.mockReset());
@@ -70,6 +80,7 @@ describe("usage reservation lifecycle", () => {
 
   it("releases an unused reservation and settles only once", async () => {
     const turn = await beginMeteredTurn({
+      startedAt: Date.now(),
       userId: "user-1",
       timeZone: "UTC",
       feature: UsageFeature.CHAT,
@@ -95,6 +106,7 @@ describe("usage reservation lifecycle", () => {
 
   it("charges measured provider usage", async () => {
     const turn = await beginMeteredTurn({
+      startedAt: Date.now(),
       userId: "user-1",
       timeZone: "UTC",
       feature: UsageFeature.CHAT,
@@ -288,6 +300,7 @@ describe("usage reservation lifecycle", () => {
       .mockRejectedValueOnce(new Error("connection dropped after query"))
       .mockResolvedValueOnce(false);
     const turn = await beginMeteredTurn({
+      startedAt: Date.now(),
       userId: "user-1",
       timeZone: "UTC",
       feature: UsageFeature.CHAT,
@@ -362,6 +375,7 @@ describe("usage reservation lifecycle", () => {
 
     await expect(
       beginMeteredTurn({
+        startedAt: Date.now(),
         userId: "user-1",
         timeZone: "UTC",
         feature: UsageFeature.CHAT,
@@ -377,6 +391,7 @@ describe("usage reservation lifecycle", () => {
 
     await expect(
       beginMeteredTurn({
+        startedAt: Date.now(),
         userId: "user-1",
         timeZone: "UTC",
         feature: UsageFeature.CHAT,

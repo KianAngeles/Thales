@@ -58,6 +58,7 @@ async function refusal(estimateCredits: number, snapshot: unknown, over: Pick<Pa
 
   try {
     await beginMeteredTurn({
+      startedAt: Date.now(),
       userId: "user-1",
       timeZone: "Asia/Manila",
       feature: UsageFeature.FLASHCARDS,

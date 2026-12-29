@@ -72,7 +72,7 @@ const requests: Record<string, { own: number; gemini?: true; send: (to?: OpenAiC
 };
 
 const turnInput = {
-  userId: "sam", timeZone: "UTC", feature: UsageFeature.CHAT,
+  get startedAt() { return Date.now(); }, userId: "sam", timeZone: "UTC", feature: UsageFeature.CHAT,
   estimate: { credits: 50, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
 };
 const turn = <T,>(work: () => Promise<T>, over: object = {}) => runMetered({ ...turnInput, ...over }, work);

@@ -283,9 +283,9 @@ type MeteredTurnInput = {
   /**
    * When the student's request began (`Date.now()`). The host counts from
    * there, so everything before the turn takes from the job's four minutes, and
-   * so do earlier turns of the same request. Left out, it is now.
+   * so do earlier turns of the same request.
    */
-  startedAt?: number;
+  startedAt: number;
 };
 
 /**
@@ -297,7 +297,7 @@ type MeteredTurnInput = {
  * generating server side and the provider has already been paid.
  */
 export async function beginMeteredTurn(input: MeteredTurnInput): Promise<MeteredTurn> {
-  const deadline = deadlineFrom(input.startedAt ?? Date.now());
+  const deadline = deadlineFrom(input.startedAt);
   const hold = input.estimate.credits;
   await sweepExpiredReservations(input.userId);
 

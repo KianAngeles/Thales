@@ -14,6 +14,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const ROOT = process.cwd();
 const LIMIT = 300;
 const EXTENSIONS = ["", ".ts", ".tsx", ".js", ".mjs", "/index.ts", "/index.tsx"];
+const QUICK = [
+  "app/(auth)/login/page.tsx", "app/(auth)/onboarding/page.tsx", "app/(auth)/signup/page.tsx",
+  "app/(legal)/privacy/page.tsx", "app/(legal)/terms/page.tsx",
+  "app/api/auth/callback/route.ts", "app/api/auth/google/link/route.ts", "app/api/auth/google/route.ts",
+  "app/api/csp-report/route.ts", "app/api/errors/client/route.ts", "app/api/health/db/route.ts",
+  "app/api/research/messages/quote/route.ts", "app/api/study-partner/widget/route.ts",
+  "app/api/uploads/documents/[documentId]/file/route.ts", "app/api/usage/route.ts", "app/page.tsx",
+];
 const METERED = new Set(["runMetered", "beginMeteredTurn"]);
 const METER = path.join("src", "features", "usage", "server", "meter.ts");
 
@@ -49,11 +57,34 @@ function importsOf(root: string, file: string, source: ts.SourceFile) {
   });
 }
 
-/** The metered calls written in this file. */
+/** Is this name one of the meter's own, and not only its type? */
+function namesTheMeter(node: ts.Node) {
+  return ts.isIdentifier(node) && METERED.has(node.text) && !ts.isTypeQueryNode(node.parent) &&
+    !ts.findAncestor(node, (parent) => (ts.isImportClause(parent) && parent.isTypeOnly) ||
+      (ts.isImportSpecifier(parent) && parent.isTypeOnly) || (ts.isExportDeclaration(parent) && parent.isTypeOnly));
+}
+
+/** Whatever this file calls it, it has to name the meter once to use it. */
+function usesTheMeter(source: ts.SourceFile) {
+  let found = false;
+  const visit = (node: ts.Node) => {
+    found ||= namesTheMeter(node);
+    if (!found) ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/** The metered calls written in this file, under any name it imports the meter by. */
 function meteredCalls(source: ts.SourceFile) {
+  const names = new Set(METERED);
   const calls: ts.CallExpression[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && METERED.has(node.expression.text)) calls.push(node);
+    if (ts.isImportSpecifier(node) && node.propertyName && METERED.has(node.propertyName.text)) names.add(node.name.text);
+    if (ts.isCallExpression(node)) {
+      const called = ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression;
+      if (ts.isIdentifier(called) && names.has(called.text)) calls.push(node);
+    }
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -76,7 +107,7 @@ async function entries(root: string) {
     let entry = known.get(file);
     if (!entry) {
       const source = parse(file);
-      entry = { metered: file !== path.join(root, METER) && meteredCalls(source).length > 0, imports: importsOf(root, file, source) };
+      entry = { metered: file !== path.join(root, METER) && usesTheMeter(source), imports: importsOf(root, file, source) };
       known.set(file, entry);
     }
     return entry;
@@ -127,14 +158,11 @@ describe("the host's limit", () => {
     expect(starting).not.toContain("app/api/health/db/route.ts");
   }, 60_000);
 
-  it.each([
-    "app/(app)/library/page.tsx",
-    "app/api/research/search/route.ts", "app/api/research/import/route.ts",
-    "app/api/research/chat-papers/import/route.ts", "app/api/research/chat-papers/more/route.ts",
-    "app/api/uploads/close/route.ts", "app/api/export/route.ts",
-    "app/api/documents/[documentId]/export/route.ts", "app/api/research/[projectId]/export/route.ts",
-  ])("is set for long work without an AI too: %s", async (name) => {
-    expect((await entries(ROOT)).find((entry) => entry.name === name)?.limit).toBe(LIMIT);
+  // Everything else can take long, with or without an AI: a new page or route
+  // has the limit, or is added here by someone who knows that it is quick.
+  it("is missing only where the work is always quick", async () => {
+    const without = (await entries(ROOT)).filter(({ limit }) => limit !== LIMIT).map(({ name }) => name).sort();
+    expect(without).toEqual(QUICK);
   }, 60_000);
 
   describe("in a made-up app", () => {
@@ -165,6 +193,19 @@ describe("the host's limit", () => {
       })).toEqual(["app/api/new/route.ts", "app/late/page.tsx", "app/new/page.tsx", "app/shell/deep/page.tsx"]);
     });
 
+    it("is missed by a job that is started under another name", async () => {
+      const route = (from: string) => `import { job } from "@/src/${from}";\nexport async function POST() { await job(); }\n`;
+      expect(await app({
+        "src/meter.ts": "export async function runMetered(input: object, work: () => Promise<number>) { return work(); }\n",
+        "src/renamed.ts": `import { runMetered as go } from "@/src/meter";\nexport async function job() { await go({}, async () => 1); }\n`,
+        "src/whole.ts": `import * as meter from "@/src/meter";\nexport async function job() { await meter.runMetered({}, async () => 1); }\n`,
+        "src/passed-on.ts": `export { runMetered as job } from "@/src/meter";\n`,
+        "src/types.ts": `import type { runMetered as go } from "@/src/meter";\nexport type Go = typeof go;\nexport const job = async () => 1;\n`,
+        "app/api/renamed/route.ts": route("renamed"), "app/api/whole/route.ts": route("whole"),
+        "app/api/passed-on/route.ts": route("passed-on"), "app/api/types/route.ts": route("types"),
+      })).toEqual(["app/api/passed-on/route.ts", "app/api/renamed/route.ts", "app/api/whole/route.ts"]);
+    });
+
     it("is taken from a layout by a page, never by a route, and only as a written number", async () => {
       expect(await app({
         "app/(app)/layout.tsx": page("export const maxDuration = 300;"),
@@ -177,29 +218,43 @@ describe("the host's limit", () => {
   });
 });
 
+/** Whether each metered call in this file counts from a start taken earlier. */
+function countsFromTheStart(file: string, text: string) {
+  return meteredCalls(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)).map((call) => {
+    const argument = call.arguments[0]!;
+    // An input built just before is as good as one written in the call.
+    const written = ts.isIdentifier(argument)
+      ? text.match(new RegExp(`const ${argument.text} = \\{[\\s\\S]*?\\n +\\};`))?.[0] ?? ""
+      : argument.getText();
+    return /\bstartedAt\b/.test(written) && !/\bDate\b/.test(written);
+  });
+}
+
+it.each([
+  ["written before", "await runMetered({ startedAt }, work);", [true]],
+  ["passed on", "await runMetered({ startedAt: input.startedAt }, work);", [true]],
+  ["left out", "await runMetered({}, work);", [false]],
+  ["taken in the call", "await runMetered({ startedAt: Date.now() }, work);", [false]],
+  ["taken in the call, as a date", "await beginMeteredTurn({ startedAt: new Date().getTime() });", [false]],
+  ["taken in a helper's call", "await runMetered(meter(startedAt ?? Date.now()), work);", [false]],
+  ["left out under another name", `import { runMetered as go } from "./meter";\nawait go({}, work);`, [false]],
+])("sees a start that is %s", (_name, text, expected) => {
+  expect(countsFromTheStart("made-up.tsx", text)).toEqual(expected);
+});
+
 it("every job counts its time from the start of the student's request", () => {
   const files = [path.join(ROOT, "src"), path.join(ROOT, "app")].flatMap(walk).filter((file) => /\.tsx?$/.test(file) && file !== path.join(ROOT, METER));
-  const calls = files.flatMap((file) => {
-    const text = readFileSync(file, "utf8");
-    if (![...METERED].some((name) => text.includes(name))) return [];
-    const source = parse(file);
-    return meteredCalls(source).map((call) => {
-      const argument = call.arguments[0]!;
-      // An input built just before is as good as one written in the call.
-      const written = ts.isIdentifier(argument)
-        ? text.match(new RegExp(`const ${argument.text} = \\{[\\s\\S]*?\\n +\\};`))?.[0] ?? ""
-        : argument.getText();
-      return { file: path.relative(ROOT, file), counts: /\bstartedAt\b/.test(written) };
-    });
-  });
+  const texts = files.map((file) => ({ file: path.relative(ROOT, file), text: readFileSync(file, "utf8").replaceAll("\r\n", "\n") }));
+  const calls = texts.flatMap(({ file, text }) =>
+    [...METERED].some((name) => text.includes(name)) ? countsFromTheStart(file, text).map((counts) => ({ file, counts })) : []);
   expect(calls.length).toBeGreaterThan(15);
   expect(calls.filter(({ counts }) => !counts)).toEqual([]);
+  // Nor may a caller of a helper that takes the start make one up on the spot.
+  expect(texts.filter(({ text }) => /\bstartedAt: *(Date\.now|new Date)/.test(text)).map(({ file }) => file)).toEqual([]);
 
   // And that start is the first thing an action or a route does, before sign-in.
-  const starts = files.flatMap((file) => {
-    const text = readFileSync(file, "utf8");
-    return [...text.matchAll(/const (?:startedAt|requestedAt) = Date\.now\(\);\r?\n(.*)/g)].map((match) => ({ file, next: match[1]! }));
-  });
+  const starts = texts.flatMap(({ file, text }) =>
+    [...text.matchAll(/const (?:startedAt|requestedAt) = Date\.now\(\);\n(.*)/g)].map((match) => ({ file, next: match[1]! })));
   expect(starts.length).toBeGreaterThan(15);
   for (const { next } of starts) expect(next).toMatch(/await require(OnboardedAppUser|ApiUser)\(/);
 });

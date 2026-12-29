@@ -250,7 +250,7 @@ describe("a turn", () => {
   const DAY_USED = "Google's free AI is used up for today. Only it can read this scanned PDF. Try again after 4:00 PM.";
 
   const turn = <T,>(work: () => Promise<T>, credits = 50) => meter.runMetered({
-    userId: "sam", timeZone: "Asia/Manila", feature: UsageFeature.SUMMARY, waiveOnFailure: true,
+    userId: "sam", timeZone: "Asia/Manila", startedAt: Date.now(), feature: UsageFeature.SUMMARY, waiveOnFailure: true,
     estimate: { credits, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
   }, work);
   const spent = async () => (await prisma.usagePeriod.findFirstOrThrow({ where: { userId: "sam" } }));
@@ -317,7 +317,7 @@ describe("a turn", () => {
   ])("says when to come back for a scanned PDF, before any hold, when %s is used up", async (_what, use, message) => {
     await use();
     await expect(meter.beginMeteredTurn({
-      userId: "sam", timeZone: "Asia/Manila", feature: UsageFeature.QUIZ, needsGemini: attempts.needsGemini(scan),
+      userId: "sam", timeZone: "Asia/Manila", startedAt: Date.now(), feature: UsageFeature.QUIZ, needsGemini: attempts.needsGemini(scan),
       estimate: { credits: 5, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
     })).rejects.toThrow(message);
     expect(await prisma.usageEntry.count()).toBe(0);
@@ -348,7 +348,7 @@ describe("a turn", () => {
       needsGemini: (await import("@/src/lib/ai/turn-attempts")).needsGemini,
     };
     const input = {
-      userId: "sam", timeZone: "Asia/Manila", feature: UsageFeature.SUMMARY,
+      userId: "sam", timeZone: "Asia/Manila", startedAt: Date.now(), feature: UsageFeature.SUMMARY,
       estimate: { credits: 5, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
     };
     await set(14);

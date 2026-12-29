@@ -81,6 +81,8 @@ export function requestSignal(timeoutMs: number): AbortSignal {
 
   const controller = new AbortController();
   // `fetch` rejects with the reason, and so does whoever is reading the answer.
+  // Not cleared when the answer is in: this never learns of that, aborting a
+  // finished request does nothing, and `unref` lets the process end.
   const timer = setTimeout(
     () => controller.abort(new JobOutOfTimeError({ sent: true })),
     Math.min(timeoutMs, left),

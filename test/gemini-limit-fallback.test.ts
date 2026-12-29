@@ -121,7 +121,7 @@ const scannedDocument = () => textDocument({
 });
 
 const metered = <T>(work: () => Promise<T>) => runMetered({
-  userId: "owner", timeZone: "UTC", feature: UsageFeature.SUMMARY,
+  userId: "owner", timeZone: "UTC", startedAt: Date.now(), feature: UsageFeature.SUMMARY,
   estimate: { credits: 5, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
 }, work);
 
