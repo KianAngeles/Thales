@@ -22,11 +22,28 @@ import { databaseConnection } from "../src/lib/db/connection.mjs";
 const write = process.argv.includes("--write");
 const DOWNLOADS_AT_ONCE = 3;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
+const CLOSE_TIMEOUT_MS = 5_000;
 
 const print = (line = "") => process.stdout.write(`${line}\n`);
 // The app's files and the PDF reader can log a name or an address. This prints
 // numbers only, so nothing but `print` gets out.
 for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = () => {};
+
+/** Ends the script. The message can hold an address, so only the error's code is shown. */
+let stopping = false;
+function stop(error) {
+  if (stopping) return;
+  stopping = true;
+  const code = String(error?.code ?? "");
+  // Not left to end by itself: a dropped connection can keep it open for ever.
+  process.stdout.write(
+    `Stopped by an error (${/^\w{1,40}$/.test(code) ? code : "no code"}). Counts saved before it are kept; run this again.\n`,
+    () => process.exit(1),
+  );
+}
+// Node's own report of an error nobody caught is full of paths.
+process.on("uncaughtException", stop);
+process.on("unhandledRejection", stop);
 
 async function openApp() {
   const root = fileURLToPath(new URL("..", import.meta.url));
@@ -54,25 +71,38 @@ async function openApp() {
   return { ...reader, ...estimates, ...chat, ...grounding, ...budget, close: () => vite.close() };
 }
 
-/** Every stored PDF. One connection, one transaction the database itself keeps read-only. */
+/**
+ * Every stored PDF without a count, and how many have one. One connection, one
+ * transaction the database itself keeps read-only.
+ */
 async function readDocuments(pool, maxChars) {
   const client = await pool.connect();
+  let dropped;
+  // The pool only listens while a client is idle. The query in progress fails too.
+  client.on("error", (error) => { dropped = error; });
 
   try {
     await client.query("begin read only");
-    const { rows } = await client.query(
+    const stored = `coalesce(d."storageBucket", '') <> '' AND coalesce(d."storagePath", '') <> ''`;
+    const { rows: [{ counted }] } = await client.query(
+      `SELECT count(*)::int AS "counted" FROM "Document" d WHERE ${stored} AND d."pageCount" IS NOT NULL`,
+    );
+    const { rows: missing } = await client.query(
       // No text past the cap is ever sent or priced.
       `SELECT d."id", d."title", d."content", left(d."extractedText", $1::int) AS "extractedText",
          d."extractionStatus", d."storageBucket", d."storagePath", d."fileSizeBytes", d."pageCount", s."content" AS "summary"
        FROM "Document" d LEFT JOIN "Summary" s ON s."documentId" = d."id"
-       WHERE coalesce(d."storageBucket", '') <> '' AND coalesce(d."storagePath", '') <> ''
+       WHERE ${stored} AND d."pageCount" IS NULL
        ORDER BY d."createdAt", d."id"`,
       [maxChars],
     );
 
-    return rows;
+    return { counted, missing };
   } finally {
-    await client.query("rollback").finally(() => client.release());
+    // Neither may hide the error that brought us here. A connection that can't
+    // be rolled back is closed, which rolls it back.
+    await client.query({ text: "rollback", query_timeout: CLOSE_TIMEOUT_MS }).catch((error) => { dropped ??= error; });
+    client.release(dropped);
   }
 }
 
@@ -128,13 +158,12 @@ async function main() {
     app = await openApp();
     print(write ? "WRITING: empty page counts will be filled in.\n" : "DRY RUN: nothing will be changed. Pass --write to save the counts.\n");
 
-    const documents = await readDocuments(pool, app.maxGroundingChars);
-    const missing = documents.filter(({ pageCount }) => pageCount === null);
+    const { counted, missing } = await readDocuments(pool, app.maxGroundingChars);
     const tally = { saved: 0, filledMeanwhile: 0, notSaved: 0, notDownloaded: 0, notOpened: 0 };
     const changes = { summary: [], message: [] };
 
-    print(`Stored PDFs: ${documents.length}`);
-    print(`Already have a count: ${documents.length - missing.length}`);
+    print(`Stored PDFs: ${counted + missing.length}`);
+    print(`Already have a count: ${counted}`);
 
     await app.mapWithConcurrency(missing, DOWNLOADS_AT_ONCE, async (document) => {
       const bytes = await storage.from(document.storageBucket).download(document.storagePath)
@@ -178,12 +207,12 @@ async function main() {
     printChanges("A summary", changes.summary);
     printChanges("A chat message", changes.message);
   } finally {
-    await Promise.allSettled([pool.end(), app?.close()]);
+    // Closing waits for the other side, so a connection that went quiet can't hold it up.
+    await Promise.race([
+      Promise.allSettled([pool.end(), app?.close()]),
+      new Promise((resolve) => { setTimeout(resolve, CLOSE_TIMEOUT_MS).unref(); }),
+    ]);
   }
 }
 
-main().catch((error) => {
-  // The message can hold an address, so only its code is shown.
-  print(`Stopped by an error (${/^\w{1,40}$/.test(error?.code) ? error.code : "no code"}). Counts saved before it are kept; run this again.`);
-  process.exitCode = 1;
-});
+main().catch(stop);

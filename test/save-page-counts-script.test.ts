@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createSocketServer, type AddressInfo } from "node:net";
 import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -125,6 +125,21 @@ it("without --write says what would happen, in numbers from the app's own prices
   expect(mostAtOnce).toBeLessThanOrEqual(3);
 }, 120_000);
 
+it("reads no text of a PDF that already has a count", async () => {
+  await db.exec(`UPDATE "Document" SET "content" = 'COUNTED-NOTES', "extractedText" = 'COUNTED-TEXT' WHERE "id" = 'already-counted'`);
+  await db.exec(`UPDATE "Document" SET "content" = 'UNCOUNTED-NOTES' WHERE "id" = 'gone-file'`);
+  let sent = "";
+  const answer = db.execProtocolRawStream.bind(db);
+  const spy = vi.spyOn(db, "execProtocolRawStream").mockImplementation((message, options) => answer(message, {
+    ...options, onRawData: (data) => { sent += new TextDecoder().decode(data); options?.onRawData?.(data); },
+  }));
+  const { out } = await run().finally(() => spy.mockRestore());
+
+  expect(out).toContain("Stored PDFs: 6\nAlready have a count: 1\n");
+  expect(sent).toContain("UNCOUNTED-NOTES");
+  expect(sent.replaceAll("UNCOUNTED-NOTES", "")).not.toContain("COUNTED-");
+}, 120_000);
+
 it("with --write fills only empty counts, keeps everything else, and can be run again", async () => {
   const before = await documents();
   const { code, out } = await run("--write");
@@ -168,4 +183,39 @@ it("says it stopped, and nothing about where, when the database can't be reached
   const { code, out } = await run().finally(() => { environment.DATABASE_URL = real; });
   expect(code).toBe(1);
   expect(out).toContain("Stopped by an error (ECONNREFUSED)");
+}, 120_000);
+
+// A pretend database that lets the script in, answers this many of its queries
+// and then hangs up.
+it.each([0, 1])("says only that it stopped when the connection drops after %i answers", async (answers) => {
+  const message = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(5);
+    head.write(type);
+    head.writeInt32BE(body.length + 4, 1);
+    return Buffer.concat([head, body]);
+  };
+  const ready = (state: string) => message("Z", Buffer.from(state));
+  let connections = 0;
+  const server = createSocketServer((socket) => {
+    connections += 1;
+    let received = 0;
+    socket.on("error", () => {});
+    socket.on("data", () => {
+      received += 1;
+      if (received === 1) socket.write(Buffer.concat([message("R", Buffer.alloc(4)), ready("I")]));
+      else if (received <= answers + 1) socket.write(Buffer.concat([message("C", Buffer.from("BEGIN\0")), ready("T")]));
+      else socket.destroy();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const real = environment.DATABASE_URL;
+  environment.DATABASE_URL = `postgresql://nobody@127.0.0.1:${(server.address() as AddressInfo).port}/none?sslmode=disable`;
+  const { code, out } = await run().finally(() => {
+    environment.DATABASE_URL = real;
+    server.close();
+  });
+
+  expect(connections).toBe(1);
+  expect(code).toBe(1);
+  expect(out).toMatch(/^DRY RUN: nothing will be changed\. Pass --write to save the counts\.\n\nStopped by an error \((no code|[A-Z]+)\)\. Counts saved before it are kept; run this again\.\n$/);
 }, 120_000);

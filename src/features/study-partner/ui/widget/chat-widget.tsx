@@ -1,7 +1,7 @@
 "use client";
 
 import type { AiProvider } from "@prisma/client";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { SVGProps } from "react";
 import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
@@ -200,6 +200,7 @@ export function ChatWidget({
 }) {
   const inline = variant === "inline";
   const pathname = usePathname();
+  const router = useRouter();
   // A document page carries its own inline chat for that document, so the
   // floating helper stands aside there instead of opening a second copy of
   // the same thread.
@@ -409,6 +410,8 @@ export function ChatWidget({
       { id: assistantId, role: "ASSISTANT", content: "" },
     ]);
 
+    let signedOut = false;
+
     try {
       for await (const event of streamStudyPartnerMessage({
         message: trimmed,
@@ -456,6 +459,7 @@ export function ChatWidget({
       // A session that died while the tab was open reaches here having passed
       // the gate above, so it gets the prompt rather than a red string.
       if (streamError instanceof StudyPartnerAuthError) {
+        signedOut = true;
         promptSignIn("Your session ended. Sign in again to keep chatting.");
       } else if (streamError instanceof StudyPartnerChatGoneError) {
         setError("This chat was deleted. Send your message again to start a new one.");
@@ -487,12 +491,20 @@ export function ChatWidget({
       setInput(trimmed);
     } finally {
       setSending(false);
+
+      // The turn may have read the PDF and counted its pages, even one that
+      // then failed. The page has the document's size, so it is asked again.
+      // Signed out, it would leave for the sign-in page instead.
+      if (documentId && !signedOut) {
+        router.refresh();
+      }
     }
   }, [
     input,
     sending,
     sessionId,
     documentId,
+    router,
     requireAuth,
     promptSignIn,
     applyUsage,

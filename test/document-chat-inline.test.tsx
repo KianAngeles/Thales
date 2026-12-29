@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 const location = vi.hoisted(() => ({ pathname: "/documents/doc-1" }));
 
-vi.mock("next/navigation", () => ({ usePathname: () => location.pathname }));
+vi.mock("next/navigation", () => ({ usePathname: () => location.pathname, useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/src/features/auth/ui/sign-in-prompt", () => ({
   useSignInPrompt: () => ({ requireAuth: () => true, promptSignIn: vi.fn() }),
 }));

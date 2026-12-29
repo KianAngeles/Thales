@@ -237,6 +237,51 @@ describe("the small window", () => {
     expect(requests()).toHaveLength(before);
   });
 
+  describe("after a message that counted the pages of its PDF", () => {
+    const counted = { chars: 293_280, hasPdf: true };
+    async function send(chat: (chatSize: typeof small) => ReactNode) {
+      Object.assign(widget, { documentId: "a", documentTitle: "Notes", messagePricing: { provider: "GEMINI", navigationChars: 6_000, document: large } });
+      mocks.refresh.mockReset();
+      let rerender!: (node: ReactNode) => void;
+      await act(async () => { ({ rerender } = render(chat(large))); });
+      // The page, asked again, gives the size as the server now has it.
+      mocks.refresh.mockImplementation(() => rerender(chat(counted)));
+      const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Thales" });
+      fireEvent.change(box, { target: { value: "Why?" } });
+      await act(async () => { fireEvent.submit(box.form!); });
+      return box;
+    }
+    const inline = (chatSize: typeof small) => <ChatWidget variant="inline" document={{ id: "a", title: "Notes", chatSize }} preferredProvider="GEMINI" />;
+
+    it("shows the price at the real pages", async () => {
+      const box = await send(inline);
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(shown(box)).toBe(text(priceOf(4 + 9_000, counted, 6_000)));
+    });
+
+    it("shows it too when the reply failed, since the pages are counted by then", async () => {
+      events = [{ type: "error", message: "Try again." }];
+      const box = await send(inline);
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(shown(box)).toBe(text(priceOf(0, counted, 6_000)));
+    });
+
+    it("leaves the page alone when the session ended, so the sign-in prompt stays", async () => {
+      const answer = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (url, init) => (String(url).includes("/messages") ? Response.json({}, { status: 401 }) : answer(url, init)));
+      await send(inline);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("leaves the page alone from the corner of another page, where no document is read", async () => {
+      mocks.refresh.mockReset();
+      const box = await open();
+      fireEvent.change(box, { target: { value: "Why?" } });
+      await act(async () => { fireEvent.submit(box.form!); });
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([
     ["no AI is set up", () => { widget.messagePricing = null; }],
     ["the visitor is signed out", () => { vi.mocked(fetch).mockImplementation(async () => Response.json({}, { status: 401 })); }],

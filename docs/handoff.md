@@ -1777,9 +1777,9 @@ metric for the whole system; if it climbs, a provider has stopped returning
 usage and the bar is drifting toward guesswork.
 
 **PDF pages.** A PDF is priced at 520 tokens a page (`TOKENS_PER_PDF_PAGE`),
-from `Document.pageCount`. The server saves the count when it opens the file;
-without one, `estimatePdfPages` guesses from the file size. PDFs added before 28
-December 2026 have none until this fills them in:
+from `Document.pageCount`. The server saves the count when it first reads the
+file; without one, `estimatePdfPages` guesses from the file size. PDFs read
+before 28 December 2026 aren't read again, so they get theirs from this:
 
 ```
 npm run save:page-counts             # reads only, prints numbers only
