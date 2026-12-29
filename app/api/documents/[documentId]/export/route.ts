@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/src/lib/db/client";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+import { inPieces } from "@/src/server/downloads/pieces";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 import {
   checkRateLimit,
@@ -241,8 +242,10 @@ export async function GET(
   // not named for Monday.
   const dayKey = getZonedDayKey(exportedAt, resolveTimeZone(appUser.timeZone));
 
+  const markdown = buildMarkdown(document, exportedAt);
+
   return finalizeResponse(
-    new NextResponse(buildMarkdown(document, exportedAt), {
+    new NextResponse(inPieces("document export", () => [markdown]), {
       headers: {
         "content-type": "text/markdown; charset=utf-8",
         "content-disposition": `attachment; filename="${toFileSlug(document.title)}-${dayKey}.md"`,

@@ -146,7 +146,8 @@ export async function annotateResearchCards(
               access: match.source.access,
             }
           : null;
-        return { ...row, projectMatch };
+        // No screen shows the abstract, and it is most of the card. Adding a paper reads the saved card.
+        return { ...row, abstract: null, projectMatch };
       }),
     };
   });

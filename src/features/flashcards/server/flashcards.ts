@@ -82,9 +82,8 @@ export const listFlashcardSetPageForCurrentUser = cache(async (
   }
 
   const sets = await prisma.flashcardSet.findMany({
-    where: {
-      userId: appUser.id,
-    },
+    // Asked for one, the page gets only that one: the rest would be sent unseen.
+    where: { userId: appUser.id, ...(requestedSetId ? { id: requestedSetId } : {}) },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: FLASHCARD_LIBRARY_PAGE_SIZE + 1,
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -92,18 +91,7 @@ export const listFlashcardSetPageForCurrentUser = cache(async (
   });
 
   const hasMore = sets.length > FLASHCARD_LIBRARY_PAGE_SIZE;
-  let items = sets.slice(0, FLASHCARD_LIBRARY_PAGE_SIZE);
-
-  if (requestedSetId && !items.some((set) => set.id === requestedSetId)) {
-    const requested = await prisma.flashcardSet.findFirst({
-      where: { id: requestedSetId, userId: appUser.id },
-      select: flashcardSetSelect,
-    });
-
-    if (requested) {
-      items = [requested, ...items];
-    }
-  }
+  const items = sets.slice(0, FLASHCARD_LIBRARY_PAGE_SIZE);
 
   return { items, nextCursor: hasMore ? items.at(-1)?.id ?? null : null };
 });

@@ -229,7 +229,18 @@ export default async function DocumentDetailPage(props: {
       <p className="text-meta text-faint">
         Generation reads {hasSource ? "the PDF and anything you add here" : "these notes"}.
       </p>
-      <UpdateDocumentForm document={document} collections={collections} />
+      {/* Named fields only: the row also holds the PDF's text, the summary and the cards. */}
+      <UpdateDocumentForm
+        document={{
+          id: document.id,
+          title: document.title,
+          content: document.content,
+          storagePath: document.storagePath,
+          originalFileName: document.originalFileName,
+          collectionId: document.collectionId,
+        }}
+        collections={collections}
+      />
     </section>
   );
 

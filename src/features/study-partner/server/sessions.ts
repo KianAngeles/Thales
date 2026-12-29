@@ -7,6 +7,7 @@ import {
   type DocumentStudyStateInput,
 } from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";
+import { maxStudyPartnerMessageCharacters } from "@/src/features/study-partner/domain/message";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import type { ClosedQuizOffer, QuizOffer } from "@/src/features/study-partner/domain/quiz-offer";
 import { readChatDocumentSizes } from "@/src/features/study-partner/server/message-price";
@@ -257,7 +258,7 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
     return [];
   }
 
-  return prisma.chatSession.findMany({
+  const sessions = await prisma.chatSession.findMany({
     where: {
       userId: appUser.id,
       // Widget threads are throwaway questions with a one-day life; they
@@ -269,6 +270,12 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
     take: 50,
     select: chatSessionListSelect,
   });
+
+  // Sent with every page, for the sidebar's search. Only a saved list of papers is far longer than this.
+  return sessions.map((session) => ({
+    ...session,
+    messages: session.messages.map((message) => ({ ...message, content: message.content.slice(0, maxStudyPartnerMessageCharacters) })),
+  }));
 });
 
 export const widgetSessionLifetimeMs = 24 * 60 * 60 * 1000;
