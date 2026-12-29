@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { createServer as createSocketServer, type AddressInfo } from "node:net";
+import { connect, createServer as createSocketServer, type AddressInfo, type Socket } from "node:net";
 import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -185,9 +185,22 @@ it("says it stopped, and nothing about where, when the database can't be reached
   expect(out).toContain("Stopped by an error (ECONNREFUSED)");
 }, 120_000);
 
+/** Lets the script give up sooner than it does by hand. */
+const QUICK = { PAGE_COUNTS_CONNECT_TIMEOUT_MS: "1000", PAGE_COUNTS_QUERY_TIMEOUT_MS: "1000" };
+
+/** Runs it against another address, with the short waits. */
+async function runQuickly(address: string, ...args: string[]) {
+  const before = environment;
+  environment = { ...environment, ...QUICK, DATABASE_URL: address };
+  return run(...args).finally(() => { environment = before; });
+}
+
 // A pretend database that lets the script in, answers this many of its queries
-// and then hangs up.
-it.each([0, 1])("says only that it stopped when the connection drops after %i answers", async (answers) => {
+// and then hangs up, or says nothing more with the connection still open. With
+// -1 it doesn't even let the script in.
+it.each([
+  ["drops", 0], ["drops", 1], ["goes quiet", -1], ["goes quiet", 0], ["goes quiet", 1],
+])("says only that it stopped when the connection %s after %i answers", async (end, answers) => {
   const message = (type: string, body: Buffer) => {
     const head = Buffer.alloc(5);
     head.write(type);
@@ -196,26 +209,58 @@ it.each([0, 1])("says only that it stopped when the connection drops after %i an
   };
   const ready = (state: string) => message("Z", Buffer.from(state));
   let connections = 0;
+  const sockets: Socket[] = [];
   const server = createSocketServer((socket) => {
     connections += 1;
+    sockets.push(socket);
     let received = 0;
     socket.on("error", () => {});
     socket.on("data", () => {
       received += 1;
+      if (answers < 0) return;
       if (received === 1) socket.write(Buffer.concat([message("R", Buffer.alloc(4)), ready("I")]));
       else if (received <= answers + 1) socket.write(Buffer.concat([message("C", Buffer.from("BEGIN\0")), ready("T")]));
-      else socket.destroy();
+      else if (end === "drops") socket.destroy();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const real = environment.DATABASE_URL;
-  environment.DATABASE_URL = `postgresql://nobody@127.0.0.1:${(server.address() as AddressInfo).port}/none?sslmode=disable`;
-  const { code, out } = await run().finally(() => {
-    environment.DATABASE_URL = real;
+  const { code, out } = await runQuickly(
+    `postgresql://nobody@127.0.0.1:${(server.address() as AddressInfo).port}/none?sslmode=disable`,
+  ).finally(() => {
+    for (const socket of sockets) socket.destroy();
     server.close();
   });
 
   expect(connections).toBe(1);
   expect(code).toBe(1);
   expect(out).toMatch(/^DRY RUN: nothing will be changed\. Pass --write to save the counts\.\n\nStopped by an error \((no code|[A-Z]+)\)\. Counts saved before it are kept; run this again\.\n$/);
+}, 120_000);
+
+it("ends, and says what to run again, when the connection goes quiet while saving", async () => {
+  // Passes everything on to the database until the first count is to be saved.
+  const sockets: Socket[] = [];
+  const target = new URL(environment.DATABASE_URL!);
+  const proxy = createSocketServer((socket) => {
+    const onward = connect(Number(target.port), target.hostname);
+    let quiet = false;
+    sockets.push(socket, onward);
+    for (const end of [socket, onward]) end.on("error", () => {});
+    socket.on("data", (data) => {
+      quiet ||= data.includes("UPDATE");
+      if (!quiet) onward.write(data);
+    });
+    onward.on("data", (data) => { if (!quiet) socket.write(data); });
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const { code, out } = await runQuickly(
+    `postgresql://postgres@127.0.0.1:${(proxy.address() as AddressInfo).port}/postgres?sslmode=disable`, "--write",
+  ).finally(() => {
+    for (const socket of sockets) socket.destroy();
+    proxy.close();
+  });
+
+  expect(out).toContain("Saved: 0\nCounted by the app or removed meanwhile: 0\nNot saved, run this again: 3\n");
+  expect(out).toContain("A chat message:");
+  expect(code).toBe(1);
+  expect(Object.values(await counts()).filter((count) => count !== null)).toEqual([9]);
 }, 120_000);

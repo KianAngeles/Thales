@@ -219,6 +219,7 @@ async function runMeteredReply(input: ReplyInput) {
     timeZone: appUser.timeZone,
     feature: UsageFeature.CHAT,
     estimate,
+    storeChargedCredits: true,
     // Project chats read source cards, never a PDF file.
     needsGemini: needsGemini(),
   };
@@ -228,11 +229,7 @@ async function runMeteredReply(input: ReplyInput) {
     // Before the stream opens, and that ordering is the whole point: a 429
     // has to be a status code the client can read, not an error object
     // arriving inside a response it already committed to rendering.
-    turn = await (askAgain
-      // The student confirmed "up to N credits"; an ask-again turn never costs more.
-      ? beginMeteredTurn({ ...meterInput, capChargeAtHold: true, storeChargedCredits: true })
-      // An ordinary message never costs more than the price it held.
-      : beginMeteredTurn({ ...meterInput, capChargeAtHold: true, storeChargedCredits: true }));
+    turn = await beginMeteredTurn(meterInput);
   } catch (error) {
     if (isUsageLimitError(error)) {
       return finalizeResponse(

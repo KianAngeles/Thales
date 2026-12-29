@@ -197,8 +197,6 @@ export async function acceptQuizOffer(input: {
       timeZone: user.timeZone,
       feature: UsageFeature.QUIZ,
       estimate,
-      // The button said "up to" this price.
-      capChargeAtHold: true,
       storeChargedCredits: true,
       needsGemini: needsGemini(source),
     });

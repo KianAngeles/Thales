@@ -255,7 +255,6 @@ export async function generateBriefsAction(
         feature: UsageFeature.RESEARCH_WRITING,
         // Sized from the prompt this run will send, pack included (#101).
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },
@@ -380,7 +379,6 @@ export async function regenerateBriefAction(
         feature: UsageFeature.RESEARCH_WRITING,
         // Sized from the prompt this run will send, pack included (#101).
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

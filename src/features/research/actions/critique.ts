@@ -112,7 +112,6 @@ export async function critiqueSectionAction(
         timeZone: appUser.timeZone,
         feature: UsageFeature.RESEARCH_WRITING,
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

@@ -186,7 +186,6 @@ describe("filling in details with AI", () => {
         userId: "user-1",
         feature: "RESEARCH_SOURCE_METADATA",
         estimate: { credits: PER_SOURCE },
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       });

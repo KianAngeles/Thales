@@ -142,7 +142,6 @@ export async function generateRemediationFlashcardsAction(
         timeZone: appUser.timeZone,
         feature: UsageFeature.REMEDIATION_FLASHCARDS,
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

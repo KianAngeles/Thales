@@ -57,6 +57,9 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
     // shareable and survive a reload. Going through the router would re-run the
     // server render and remount the PDF viewer, which is the one thing on this
     // page that is expensive to build twice.
+    //
+    // Null, not the current state: that carries Next's own mark, and a call with
+    // it is hidden from the router, whose next refresh puts the old address back.
     const url = new URL(window.location.href);
 
     if (next === "summary") {
@@ -65,7 +68,7 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
       url.searchParams.set("view", next);
     }
 
-    window.history.replaceState(window.history.state, "", url);
+    window.history.replaceState(null, "", url);
   }, []);
 
   return (

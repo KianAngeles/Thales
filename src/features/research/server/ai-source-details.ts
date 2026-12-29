@@ -228,7 +228,6 @@ export async function fillAiDetails(input: {
             timeZone,
             feature: UsageFeature.RESEARCH_SOURCE_METADATA,
             estimate,
-            capChargeAtHold: true,
             storeChargedCredits: true,
             waiveOnFailure: true,
           },

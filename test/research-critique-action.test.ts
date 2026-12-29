@@ -232,7 +232,6 @@ describe("a critique run", () => {
         timeZone: "UTC",
         feature: UsageFeature.RESEARCH_WRITING,
         estimate: { credits: 33 },
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

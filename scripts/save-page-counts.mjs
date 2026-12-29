@@ -23,6 +23,10 @@ const write = process.argv.includes("--write");
 const DOWNLOADS_AT_ONCE = 3;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const CLOSE_TIMEOUT_MS = 5_000;
+// A connection can go quiet without closing. The longest wait is for reading the
+// text of every PDF without a count. The tests set shorter ones.
+const CONNECT_TIMEOUT_MS = Number(process.env.PAGE_COUNTS_CONNECT_TIMEOUT_MS) || 30_000;
+const QUERY_TIMEOUT_MS = Number(process.env.PAGE_COUNTS_QUERY_TIMEOUT_MS) || 180_000;
 
 const print = (line = "") => process.stdout.write(`${line}\n`);
 // The app's files and the PDF reader can log a name or an address. This prints
@@ -145,7 +149,10 @@ async function main() {
     return;
   }
 
-  const pool = new Pool({ ...databaseConnection(DATABASE_URL), max: 1 });
+  const pool = new Pool({
+    ...databaseConnection(DATABASE_URL), max: 1,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS, query_timeout: QUERY_TIMEOUT_MS,
+  });
   // A connection dropped while files are downloading is opened again when needed.
   pool.on("error", () => {});
   const { storage } = createClient(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -215,4 +222,5 @@ async function main() {
   }
 }
 
-main().catch(stop);
+// It ends by itself, unless a connection that went quiet is still open.
+main().then(() => { setTimeout(() => process.exit(), CLOSE_TIMEOUT_MS).unref(); }, stop);

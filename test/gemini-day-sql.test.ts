@@ -250,7 +250,7 @@ describe("a turn", () => {
   const DAY_USED = "Google's free AI is used up for today. Only it can read this scanned PDF. Try again after 4:00 PM.";
 
   const turn = <T,>(work: () => Promise<T>, credits = 50) => meter.runMetered({
-    userId: "sam", timeZone: "Asia/Manila", feature: UsageFeature.SUMMARY, capChargeAtHold: true, waiveOnFailure: true,
+    userId: "sam", timeZone: "Asia/Manila", feature: UsageFeature.SUMMARY, waiveOnFailure: true,
     estimate: { credits, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
   }, work);
   const spent = async () => (await prisma.usagePeriod.findFirstOrThrow({ where: { userId: "sam" } }));

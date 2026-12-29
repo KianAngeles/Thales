@@ -106,7 +106,6 @@ export async function generateSynthesisAction(
         feature: UsageFeature.RESEARCH_SYNTHESIS,
         // Sized from the prompt this run will send, pack included (#101).
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

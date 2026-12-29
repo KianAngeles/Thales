@@ -166,7 +166,6 @@ export async function generateSectionDraft(
       timeZone: appUser.timeZone,
       feature: UsageFeature.RESEARCH_WRITING,
       estimate,
-      capChargeAtHold: true,
       waiveOnFailure: true,
       // Draft stores what it used instead: the usage panel takes what a capped
       // Draft went over off this feature (`adjustForAbsorbedCredits`).

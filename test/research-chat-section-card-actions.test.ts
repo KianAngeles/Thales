@@ -325,7 +325,7 @@ describe("runSectionCardAction", () => {
     const result = await runSectionCardAction({}, runForm({ mode: "DRAFT", confirmDraft: "1" }));
 
     expect(result.saved).toBe(true);
-    expect(mocks.runMetered.mock.calls[0][0].capChargeAtHold).toBe(true);
+    expect(mocks.runMetered.mock.calls[0][0].waiveOnFailure).toBe(true);
     expect(storedWrite()?.outcome).toMatchObject({ status: "written", mode: "DRAFT" });
   });
 

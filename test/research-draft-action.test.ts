@@ -348,7 +348,6 @@ describe("a generation that passes the gate", () => {
         timeZone: "UTC",
         feature: UsageFeature.RESEARCH_WRITING,
         estimate: { credits: 42 },
-        capChargeAtHold: true,
         waiveOnFailure: true,
         storeChargedCredits: false,
       },
@@ -368,7 +367,7 @@ describe("a generation that passes the gate", () => {
 
     expect(result.saved).toBe(true);
     expect(mocks.runMetered).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ estimate: { credits: 42 }, capChargeAtHold: true }),
+      expect.objectContaining({ estimate: { credits: 42 } }),
       expect.any(Function),
     );
   });
@@ -380,7 +379,7 @@ describe("a generation that passes the gate", () => {
 
     expect(mocks.runMetered).toHaveBeenCalledOnce();
     expect(mocks.runMetered.mock.calls[0][0]).toMatchObject({
-      capChargeAtHold: true, waiveOnFailure: true, storeChargedCredits: true,
+      waiveOnFailure: true, storeChargedCredits: true,
     });
   });
 

@@ -384,8 +384,6 @@ export async function POST(request: NextRequest) {
       timeZone: appUser.timeZone,
       feature: UsageFeature.CHAT,
       estimate,
-      // The message never costs more than the price it held.
-      capChargeAtHold: true,
       storeChargedCredits: true,
       needsGemini: needsGemini(documentContext),
     });

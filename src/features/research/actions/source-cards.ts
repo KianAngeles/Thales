@@ -80,7 +80,6 @@ function cardMeter(appUser: { id: string; timeZone: string | null }, estimate: U
     timeZone: appUser.timeZone,
     feature: UsageFeature.RESEARCH_SOURCE_CARD,
     estimate,
-    capChargeAtHold: true,
     storeChargedCredits: true,
     waiveOnFailure: true,
   };

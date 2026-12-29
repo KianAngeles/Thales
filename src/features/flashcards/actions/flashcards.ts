@@ -109,7 +109,6 @@ export async function generateFlashcardsAction(
         timeZone: appUser.timeZone,
         feature: UsageFeature.FLASHCARDS,
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
         needsGemini: needsGemini(source),

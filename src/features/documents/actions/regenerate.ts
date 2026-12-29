@@ -154,7 +154,6 @@ export async function regenerateAllAction(
           timeZone: appUser.timeZone,
           feature,
           estimate,
-          capChargeAtHold: true,
           storeChargedCredits: true,
           waiveOnFailure: true,
           // A saved summary is no reading of the PDF, so not for writing a new one.

@@ -132,7 +132,6 @@ export async function runQuestionCoachAction(
         // project metadata is in context, but the rules around it are already
         // longer than the flat scaffolding `documents: []` used to assume.
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

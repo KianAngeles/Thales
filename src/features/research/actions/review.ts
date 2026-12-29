@@ -65,7 +65,6 @@ export async function generateProjectReviewAction(
       timeZone: user.timeZone,
       feature: UsageFeature.RESEARCH_WRITING,
       estimate,
-      capChargeAtHold: true,
       storeChargedCredits: true,
       waiveOnFailure: true,
     }, async () => {

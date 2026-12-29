@@ -96,7 +96,6 @@ export async function generateSummaryAction(
         timeZone: appUser.timeZone,
         feature: UsageFeature.SUMMARY,
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
         // The saved summary is no reading of the PDF.

@@ -265,12 +265,10 @@ type MeteredTurnInput = {
   timeZone: string | null | undefined;
   feature: UsageFeature;
   estimate: UsageEstimate;
-  /** Promise to absorb usage above this turn's server-calculated hold. Every turn makes it. */
-  capChargeAtHold?: boolean;
   /**
    * Store the charge on the entry instead of what the providers used, so the
    * usage panel shows a capped turn at what it cost the student. Needed by a
-   * capped turn that isn't a section Draft: the panel takes every absorbed
+   * turn that isn't a section Draft: the panel takes every absorbed
    * credit off that one feature (`adjustForAbsorbedCredits`). The real cost
    * stays in the "quote cap applied" log line.
    */
@@ -375,7 +373,8 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
         // Zero on the entry too, not only as the charge: the breakdown takes
         // any difference between the two off section writing.
         waive ? { ...accumulator, credits: 0 } : accumulator,
-        input.capChargeAtHold ? hold : Infinity,
+        // Thales pays for whatever a turn uses above its hold.
+        hold,
         input.storeChargedCredits ?? false,
       );
       if (!(await cleanup) && settlement === cleanup) {

@@ -557,7 +557,7 @@ it("charges 145 when Gemini used 200 and failed, and Groq made the quiz for 60",
   // The same day, a section Draft that used 54 for a quoted 34.
   await runMetered(
     {
-      userId: "owner", timeZone: "UTC", feature: UsageFeature.RESEARCH_WRITING, capChargeAtHold: true,
+      userId: "owner", timeZone: "UTC", feature: UsageFeature.RESEARCH_WRITING,
       estimate: { credits: 34, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
     },
     async () => recordProviderUsage({

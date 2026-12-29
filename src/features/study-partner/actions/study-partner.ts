@@ -169,7 +169,6 @@ export async function sendStudyPartnerMessageAction(
           document: documentContext,
         }),
         // As in the streaming route.
-        capChargeAtHold: true,
         storeChargedCredits: true,
         needsGemini: needsGemini(documentContext),
       },
