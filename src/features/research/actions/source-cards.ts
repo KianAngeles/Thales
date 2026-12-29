@@ -74,10 +74,11 @@ export type SourceCardFormState = {
 const cardEstimate = sourceCardEstimate;
 
 /** Every card is held at its price, never charged more, and free when it fails. */
-function cardMeter(appUser: { id: string; timeZone: string | null }, estimate: UsageEstimate) {
+function cardMeter(appUser: { id: string; timeZone: string | null }, estimate: UsageEstimate, startedAt: number) {
   return {
     userId: appUser.id,
     timeZone: appUser.timeZone,
+    startedAt,
     feature: UsageFeature.RESEARCH_SOURCE_CARD,
     estimate,
     storeChargedCredits: true,
@@ -118,6 +119,7 @@ export async function generateSourceCardAction(
   _prevState: SourceCardFormState,
   formData: FormData,
 ): Promise<SourceCardFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const sourceId = String(formData.get("sourceId") ?? "").trim();
 
@@ -170,7 +172,7 @@ export async function generateSourceCardAction(
   const project = await readOwnedProject(appUser.id, source.projectId);
 
   try {
-    await runMetered(cardMeter(appUser, estimate), async () =>
+    await runMetered(cardMeter(appUser, estimate, startedAt), async () =>
       keepCard(
         appUser.id,
         source,
@@ -213,6 +215,7 @@ export async function generateSourceCardFromPdfAction(
   _prevState: SourceCardFormState,
   formData: FormData,
 ): Promise<SourceCardFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const sourceId = String(formData.get("sourceId") ?? "").trim();
 
@@ -290,7 +293,7 @@ export async function generateSourceCardFromPdfAction(
       };
     }
 
-    await runMetered({ ...cardMeter(appUser, estimate), needsGemini: { scannedPdf: true } }, async () =>
+    await runMetered({ ...cardMeter(appUser, estimate, startedAt), needsGemini: { scannedPdf: true } }, async () =>
       keepCard(
         appUser.id,
         source,
@@ -479,6 +482,7 @@ export async function generateNextMissingCardAction(
   onlySourceIds?: string[],
   quotedCredits?: number,
 ): Promise<NextCardResult> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
 
   // Arguments from a client are untrusted whatever the types say.
@@ -534,7 +538,7 @@ export async function generateNextMissingCardAction(
   let partialRead: boolean;
 
   try {
-    const metered = await runMetered(cardMeter(appUser, estimate), async () => {
+    const metered = await runMetered(cardMeter(appUser, estimate, startedAt), async () => {
       const card = await generateSourceCardFromText(
         {
           title: source.title,

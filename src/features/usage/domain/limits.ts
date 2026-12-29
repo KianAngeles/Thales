@@ -52,7 +52,11 @@ export const PREVIOUS_ALLOWANCE_CREDITS = 1000;
  */
 export const DEFAULT_GEMINI_REQUEST_ALLOWANCE = 18;
 
-/** How long a hold survives before it is assumed orphaned by a dead process. */
+/**
+ * How long a hold survives before it is assumed orphaned by a dead process.
+ * Longer than any job: the host stops one 300 seconds after its request began,
+ * which is before the hold.
+ */
 export const RESERVATION_TTL_MS = 5 * 60 * 1000;
 
 export type UsageBand = "low" | "moderate" | "high" | "nearing" | "reached";

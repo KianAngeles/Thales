@@ -8,6 +8,8 @@ import {
   retryAfterSeconds,
 } from "@/src/server/guards/rate-limit";
 
+export const maxDuration = 300;
+
 // A route handler rather than a server action, for one reason: an action
 // cannot set `Content-Disposition`, and without it the browser renders the
 // JSON in a tab instead of saving it. `proxy.ts` excludes `/api`, so this

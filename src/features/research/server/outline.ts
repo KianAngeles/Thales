@@ -12,6 +12,7 @@ import {
 } from "@/src/lib/ai/providers/index";
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { geminiResearchAttempt } from "@/src/lib/ai/gemini/research-attempt";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import {
   aiNotSetUp,
@@ -876,6 +877,7 @@ export async function runOutlineBriefs(
       try {
         raw = await attempt.run(prompt);
       } catch (error) {
+        if (isOutOfTime(error)) throw error;
         failures.push({ label: attempt.label, error });
         continue;
       }

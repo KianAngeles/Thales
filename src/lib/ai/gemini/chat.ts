@@ -3,6 +3,7 @@ import "server-only";
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
 import { sendToGemini } from "@/src/lib/ai/gemini/request";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
 import { NO_PAGE_NUMBERS_RULE } from "@/src/lib/ai/unchecked-pages";
@@ -151,7 +152,7 @@ export async function* streamGeminiStudyPartnerReply(
     },
   }).catch((error: unknown) => {
     // Sent, but no answer in time. Any other failure here never reached Gemini.
-    if (error instanceof DOMException && error.name === "TimeoutError") return breakOff(error);
+    if (isOutOfTime(error) ? error.sent : error instanceof DOMException && error.name === "TimeoutError") return breakOff(error);
     throw error;
   });
 

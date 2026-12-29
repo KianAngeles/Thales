@@ -11,6 +11,7 @@ import {
 import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import {
   aiNotSetUp,
   failureDetailsOf,
@@ -535,6 +536,7 @@ export async function generateSourceCardFromText(
       const attempt = await askForCard(provider, input, strict);
 
       if (!attempt.ok) {
+        if (isOutOfTime(attempt.error)) throw attempt.error;
         failures.push({ label: provider.label, error: attempt.error });
         continue;
       }

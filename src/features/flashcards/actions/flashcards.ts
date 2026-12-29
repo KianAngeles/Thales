@@ -44,6 +44,7 @@ export async function generateFlashcardsAction(
   _prevState: FlashcardFormState,
   formData: FormData,
 ): Promise<FlashcardFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const documentId = String(formData.get("documentId") ?? "").trim();
 
@@ -107,6 +108,7 @@ export async function generateFlashcardsAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.FLASHCARDS,
         estimate,
         storeChargedCredits: true,

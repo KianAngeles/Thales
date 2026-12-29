@@ -77,8 +77,9 @@ export function regenerateReport(outcomes: RegenerateOutcome[]): { text: string;
   }
   for (const [message, parts] of failures) {
     const { they, werent, ones } = wordsFor(parts);
-    // True of the part, but it would read as if nothing at all was saved.
-    const reason = message.replace(" Nothing was saved.", "").replace("Nothing was saved, and waiting", "Waiting");
+    // True of the part, but it would read as if nothing at all was saved. And
+    // that it wasn't charged has just been said.
+    const reason = message.replace(" Nothing was saved.", "").replace(" You weren't charged.", "").replace("Nothing was saved, and waiting", "Waiting");
     sentences.push(`The ${listed(parts)} failed. ${they} ${werent} charged, and your old ${ones} still here. ${reason}`);
   }
 

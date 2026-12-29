@@ -34,7 +34,10 @@ import { keepWidgetSession } from "@/src/features/study-partner/server/sessions"
 import { getErrorMessage } from "@/src/lib/errors";
 import { conversationNotFoundMessage, studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { readStudyPartnerRequestBody } from "@/src/features/study-partner/server/message-request";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
+
+export const maxDuration = 300;
 
 const streamHeaders = {
   "content-type": "application/x-ndjson; charset=utf-8",
@@ -103,6 +106,7 @@ async function saveTurn(input: {
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   const auth = await requireApiUser(request, { mode: "json" });
 
   if (!auth.ok) {
@@ -170,6 +174,7 @@ export async function POST(request: NextRequest) {
       await acceptQuizOffer({
         user: appUser,
         supabase,
+        startedAt,
         messageId: body?.acceptQuizOffer,
         quotedCredits: body?.quotedCredits,
         replacedQuiz: body?.replacedQuiz,
@@ -382,6 +387,7 @@ export async function POST(request: NextRequest) {
     turn = await beginMeteredTurn({
       userId: appUser.id,
       timeZone: appUser.timeZone,
+      startedAt,
       feature: UsageFeature.CHAT,
       estimate,
       storeChargedCredits: true,
@@ -397,6 +403,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (isOutOfTime(error)) {
+      return finalizeResponse(NextResponse.json({ message: error.message }, { status: 503 }));
+    }
+
     throw error;
   }
 
@@ -410,6 +420,7 @@ export async function POST(request: NextRequest) {
         let replyProvider: AiProvider = AiProvider.GEMINI;
         let replyModel: string = geminiChatModel;
         let degradedGrounding = false;
+        let waive = false;
 
         try {
           for await (const event of streamStudyPartnerReply({
@@ -465,19 +476,24 @@ export async function POST(request: NextRequest) {
             }),
           );
         } catch (error) {
+          const fallback = "Study partner reply failed. Try again in a moment.";
+          // Out of time with nothing on screen is free. A reply that is partly
+          // there is charged like any interrupted one, and mustn't say it isn't.
+          const outOfTime = isOutOfTime(error);
+          waive = outOfTime && !fullText.trim();
           controller.enqueue(
             encodeLine({
               type: "error",
-              message: getErrorMessage(
+              message: outOfTime && !waive ? fallback : getErrorMessage(
                 error,
-                "Study partner reply failed. Try again in a moment.",
+                fallback,
                 "study-partner stream",
               ),
             }),
           );
         } finally {
           try {
-            const usage = await turn.settle();
+            const usage = await turn.settle({ waive });
 
             controller.enqueue(encodeLine({ type: "usage", usage }));
           } catch (error) {

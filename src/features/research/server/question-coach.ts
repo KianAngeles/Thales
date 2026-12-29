@@ -24,6 +24,7 @@ import {
   type QuestionCoachResult,
 } from "@/src/features/research/domain/question";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { aiNotSetUp, logProviderFailures, providerChainError, type ProviderFailure } from "@/src/lib/ai/provider-errors";
 
 // The question coach: one ADVICE-level call, no document, no sources.
@@ -231,6 +232,7 @@ export async function runQuestionCoach(
       try {
         raw = await attempt.run(prompt);
       } catch (error) {
+        if (isOutOfTime(error)) throw error;
         failures.push({ label: attempt.label, error });
         continue;
       }

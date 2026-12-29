@@ -9,6 +9,8 @@ import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
 
+export const maxDuration = 300;
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> },

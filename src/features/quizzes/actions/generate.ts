@@ -67,6 +67,7 @@ export async function generateQuizAction(
   _prevState: QuizGenerationFormState,
   formData: FormData,
 ): Promise<QuizGenerationFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const documentId = String(formData.get("documentId") ?? "").trim();
 
@@ -130,6 +131,7 @@ export async function generateQuizAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.QUIZ,
         estimate,
         storeChargedCredits: true,
@@ -406,6 +408,7 @@ export async function generateCollectionQuizAction(
   _prevState: QuizGenerationFormState,
   formData: FormData,
 ): Promise<QuizGenerationFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const collectionId = String(formData.get("collectionId") ?? "").trim();
 
@@ -450,6 +453,7 @@ export async function generateCollectionQuizAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.COLLECTION_QUIZ,
         estimate,
         storeChargedCredits: true,

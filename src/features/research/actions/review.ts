@@ -30,6 +30,7 @@ export async function generateProjectReviewAction(
   _previous: ReviewFormState,
   formData: FormData,
 ): Promise<ReviewFormState> {
+  const requestedAt = Date.now();
   const user = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
   if (!projectId) return { message: "Project reference is missing." };
@@ -63,6 +64,7 @@ export async function generateProjectReviewAction(
     await runMetered({
       userId: user.id,
       timeZone: user.timeZone,
+      startedAt: requestedAt,
       feature: UsageFeature.RESEARCH_WRITING,
       estimate,
       storeChargedCredits: true,

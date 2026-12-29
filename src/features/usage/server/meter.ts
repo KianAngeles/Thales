@@ -17,6 +17,7 @@ import {
   sweepExpiredReservations,
 } from "@/src/features/usage/server/period";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import { deadlineFrom, isOutOfTime, withDeadline } from "@/src/lib/ai/job-deadline";
 import { env } from "@/src/lib/config/env";
 
 // The unit of account is the turn, not the provider call. One chat message
@@ -279,16 +280,24 @@ type MeteredTurnInput = {
    * it the chain still refuses by itself, once the work has started.
    */
   needsGemini?: { scannedPdf: boolean } | null;
+  /**
+   * When the student's request began (`Date.now()`). The host counts from
+   * there, so everything before the turn takes from the job's four minutes, and
+   * so do earlier turns of the same request. Left out, it is now.
+   */
+  startedAt?: number;
 };
 
 /**
- * Takes the hold, or throws UsageLimitError.
+ * Takes the hold, or throws UsageLimitError, or JobOutOfTimeError when the work
+ * before it left too little time.
  *
  * The caller owns the settle and must run it from a `finally` — including
  * the case where the browser walked away mid-stream, since the route keeps
  * generating server side and the provider has already been paid.
  */
 export async function beginMeteredTurn(input: MeteredTurnInput): Promise<MeteredTurn> {
+  const deadline = deadlineFrom(input.startedAt ?? Date.now());
   const hold = input.estimate.credits;
   await sweepExpiredReservations(input.userId);
 
@@ -356,12 +365,12 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
   let settlement: Promise<boolean> | undefined;
 
   return {
-    run: (work) => usageContext.run(accumulator, () => withGeminiLimit(refuseGemini, work, {
+    run: (work) => withDeadline(deadline, () => usageContext.run(accumulator, () => withGeminiLimit(refuseGemini, work, {
       userId: input.userId,
       onlyGemini: false,
       openForScans: !refusalWhen(true),
       limitError,
-    })),
+    }))),
     settle: async ({ waive = false } = {}) => {
       if (waive && !settlement && accumulator.credits > 0) {
         // The entry will say 0, so the real cost is only here.
@@ -415,9 +424,10 @@ export async function runMetered<T>(
     // A provider that refused before generating anything reported no usage,
     // so a rate-limited attempt costs the student nothing. One that failed
     // partway through has already spent whatever it spent, unless the caller
-    // promised that a failure is free.
+    // promised that a failure is free. A job that ran out of time always is:
+    // the sentence the student reads says so.
     try {
-      await turn.settle({ waive: input.waiveOnFailure });
+      await turn.settle({ waive: input.waiveOnFailure || isOutOfTime(error) });
     } catch (snapshotError) {
       console.error("[usage] failed to read usage after cleanup:", snapshotError);
     }

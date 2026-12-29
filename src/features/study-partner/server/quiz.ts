@@ -10,6 +10,7 @@ import { assertWarnedAbout, QuizChangedError } from "@/src/features/study-partne
 import { shortSetLine } from "@/src/features/documents/domain/study-set-size";
 import { prisma } from "@/src/lib/db/client";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { ProviderChainError } from "@/src/lib/ai/provider-errors";
 import { getErrorMessage, PublicError, reportInternalError } from "@/src/lib/errors";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
@@ -395,7 +396,7 @@ export async function createChatQuiz(input: {
     }
 
     // Already a whole message, with its own advice on when to come back.
-    if (error instanceof ProviderChainError || error instanceof OfferTakenError) {
+    if (error instanceof ProviderChainError || error instanceof OfferTakenError || isOutOfTime(error)) {
       return { status: "failed", reason: error.message };
     }
 

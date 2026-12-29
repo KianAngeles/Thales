@@ -47,6 +47,7 @@ export async function generateRemediationFlashcardsAction(
   _prevState: RemediationFlashcardsFormState,
   formData: FormData,
 ): Promise<RemediationFlashcardsFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const attemptId = String(formData.get("attemptId") ?? "").trim();
 
@@ -140,6 +141,7 @@ export async function generateRemediationFlashcardsAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.REMEDIATION_FLASHCARDS,
         estimate,
         storeChargedCredits: true,

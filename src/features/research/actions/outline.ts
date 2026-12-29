@@ -186,6 +186,7 @@ export async function generateBriefsAction(
   _prevState: OutlineFormState,
   formData: FormData,
 ): Promise<OutlineFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
   const replaceEdits = formData.get("replaceEdits") === "on";
@@ -252,6 +253,7 @@ export async function generateBriefsAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.RESEARCH_WRITING,
         // Sized from the prompt this run will send, pack included (#101).
         estimate,
@@ -320,6 +322,7 @@ export async function regenerateBriefAction(
   _prevState: OutlineFormState,
   formData: FormData,
 ): Promise<OutlineFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
   const sectionId = String(formData.get("sectionId") ?? "").trim();
@@ -376,6 +379,7 @@ export async function regenerateBriefAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.RESEARCH_WRITING,
         // Sized from the prompt this run will send, pack included (#101).
         estimate,

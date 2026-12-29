@@ -39,6 +39,7 @@ export async function generateSummaryAction(
   _prevState: SummaryFormState,
   formData: FormData,
 ): Promise<SummaryFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const documentId = String(formData.get("documentId") ?? "").trim();
 
@@ -94,6 +95,7 @@ export async function generateSummaryAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.SUMMARY,
         estimate,
         storeChargedCredits: true,

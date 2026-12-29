@@ -4,6 +4,7 @@ import { claimGeminiRequest, closeGeminiDay, type GeminiClaim } from "@/src/feat
 import { geminiDayOpensAt } from "@/src/features/usage/domain/gemini-day";
 import { geminiTurn, type GeminiTurn } from "@/src/features/usage/server/gemini-limit";
 import { geminiApiKey } from "@/src/lib/ai/gemini/client";
+import { isOutOfTime, requestSignal, requireTimeForRequest } from "@/src/lib/ai/job-deadline";
 import { GeminiLimitReached, geminiRequestError, isDailyQuota } from "@/src/lib/ai/provider-errors";
 
 // The only way anything reaches Gemini. Every request is counted here first, so
@@ -25,6 +26,7 @@ async function claim(): Promise<{ turn: GeminiTurn; day: string }> {
 
   // Anything that can refuse for another reason goes here, before the claim: a
   // claim is never given back.
+  requireTimeForRequest();
 
   let claimed: GeminiClaim;
 
@@ -56,6 +58,8 @@ export async function sendToGemini(input: {
   const body = JSON.stringify(input.body);
   const askedAt = new Date();
   const { turn, day } = await claim();
+  // After the claim, which takes time too.
+  const signal = requestSignal(input.timeoutMs);
 
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${input.model}:${method}key=${geminiApiKey}`,
@@ -63,7 +67,7 @@ export async function sendToGemini(input: {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
-      signal: AbortSignal.timeout(input.timeoutMs),
+      signal,
     },
   );
 
@@ -72,7 +76,10 @@ export async function sendToGemini(input: {
   }
 
   // The body may not be valid JSON; the status still says what happened.
-  const payload = (await response.json().catch(() => null)) as { error?: { message?: string; details?: unknown } } | null;
+  const payload = (await response.json().catch((error: unknown) => {
+    if (isOutOfTime(error)) throw error;
+    return null;
+  })) as { error?: { message?: string; details?: unknown } } | null;
 
   const refused = geminiRequestError(response, payload?.error, input.failure);
 

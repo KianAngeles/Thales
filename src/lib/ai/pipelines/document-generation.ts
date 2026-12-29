@@ -35,6 +35,7 @@ import {
   type StudySetKind,
 } from "@/src/features/documents/domain/study-set-size";
 import { studySetOutputTokens } from "@/src/features/usage/domain/estimates";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
@@ -115,6 +116,8 @@ async function runChain<T>(
         degradedGrounding: attempt.degradedGrounding,
       };
     } catch (error) {
+      if (isOutOfTime(error)) throw error;
+
       console.warn(
         `[generation] ${attempt.label}: ${redactDiagnostic(toMessage(error))} — trying the next provider.`,
       );

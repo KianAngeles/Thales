@@ -59,6 +59,7 @@ export async function sendStudyPartnerMessageAction(
   _prevState: StudyPartnerFormState,
   formData: FormData,
 ): Promise<StudyPartnerFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const messageResult = validateStudyPartnerMessage(formData.get("message"));
   const sessionId = String(formData.get("sessionId") ?? "").trim();
@@ -162,6 +163,7 @@ export async function sendStudyPartnerMessageAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.CHAT,
         estimate: estimateChatTurn({
           message,

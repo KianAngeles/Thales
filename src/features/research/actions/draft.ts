@@ -115,6 +115,7 @@ export async function generateSectionDraftAction(
   _prevState: DraftFormState,
   formData: FormData,
 ): Promise<DraftFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const { projectId, sectionId, mode } = readRequest(formData);
 
@@ -124,7 +125,7 @@ export async function generateSectionDraftAction(
 
   const quotedCredits = formData.get("quotedCredits");
 
-  return generateSectionDraft(appUser, {
+  return generateSectionDraft({ ...appUser, startedAt }, {
     projectId,
     sectionId,
     mode,

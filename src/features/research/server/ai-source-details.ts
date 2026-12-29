@@ -7,6 +7,7 @@ import {
 } from "@/src/features/documents/domain/study-set-size";
 import { isEligibleForAiDetails } from "@/src/features/research/domain/ai-details-eligibility";
 import { estimateGeneration } from "@/src/features/usage/domain/estimates";
+import { isOutOfTime, OUT_OF_TIME } from "@/src/lib/ai/job-deadline";
 import { isUsageLimitError, runMetered } from "@/src/features/usage/server/meter";
 import { extractSourceMetadata } from "@/src/features/research/server/metadata-extraction";
 import { applyExtractedMetadata, refreshAccessTier } from "@/src/features/research/server/sources";
@@ -23,6 +24,13 @@ export function noDetailsMessage(asked: number) {
   return asked === 1
     ? "This paper already has details, or could not be read."
     : "These papers already have details, or could not be read.";
+}
+
+/** What to say when the request's time was up with papers still to read. */
+function notEnoughTimeMessage(papers: number) {
+  return papers === 1
+    ? "There wasn't enough time for 1 paper. You weren't charged for it. You can fill it in later."
+    : `There wasn't enough time for ${papers} papers. You weren't charged for them. You can fill them in later.`;
 }
 
 /** One source's share of a quote: the metadata step's existing estimate. */
@@ -161,12 +169,16 @@ export async function quoteAiDetails(userId: string, projectId: string, sourceId
  * Re-quotes first: a total above what the student agreed to returns the new
  * price and runs nothing. Each source is metered on its own with its share as
  * both estimate and cap, so the total can never exceed the quote, and one that
- * fails or can't be saved is free. Nothing written is trusted;
+ * fails or can't be saved is free. They share the time of the one request they
+ * run in: when it is up, the finished ones are kept and the rest is free.
+ * Nothing written is trusted;
  * `applyExtractedMetadata` leaves the source unconfirmed.
  */
 export async function fillAiDetails(input: {
   userId: string;
   timeZone: string | null | undefined;
+  /** When the request began. */
+  startedAt: number;
   projectId: string;
   sourceIds: string[];
   /** As the form posted it. */
@@ -196,11 +208,12 @@ export async function fillAiDetails(input: {
     return { filled: 0, message: "Details could not be filled in. Nothing was charged — try again in a moment." };
   }
   let filled = 0;
+  let charged = 0;
   // Papers another run held: not charged, and the student is told.
   let skipped = 0;
   const done = () => (skipped > 0 ? { filled, skipped } : { filled });
 
-  for (const listed of eligible) {
+  for (const [index, listed] of eligible.entries()) {
     try {
       // The loop can run for minutes. A source the student confirmed or filled
       // in meanwhile is skipped before it is metered, not charged and discarded.
@@ -226,6 +239,7 @@ export async function fillAiDetails(input: {
           {
             userId,
             timeZone,
+            startedAt: input.startedAt,
             feature: UsageFeature.RESEARCH_SOURCE_METADATA,
             estimate,
             storeChargedCredits: true,
@@ -250,6 +264,7 @@ export async function fillAiDetails(input: {
           },
         );
 
+        charged += 1;
         if (!metered.value) continue;
 
         // Counted before the line below, which can't undo what was saved.
@@ -263,6 +278,10 @@ export async function fillAiDetails(input: {
     } catch (error) {
       // Every remaining source would be refused the same way.
       if (isUsageLimitError(error)) return { ...done(), message: error.message };
+
+      if (isOutOfTime(error)) {
+        return { ...done(), message: charged === 0 ? OUT_OF_TIME : notEnoughTimeMessage(eligible.length - index) };
+      }
 
       console.warn(`[research.metadata] could not fill in details for ${listed.id}: ${toMessage(error)}`);
     }

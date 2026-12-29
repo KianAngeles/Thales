@@ -177,6 +177,7 @@ export async function regeneratePartAction(input: {
   part: RegeneratePart;
   quotedCredits: number;
 }): Promise<RegeneratePartResult> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const part = REGENERATE_PARTS.find((known) => known === input?.part);
 
@@ -215,6 +216,7 @@ export async function regeneratePartAction(input: {
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: FEATURES[part],
         estimate,
         storeChargedCredits: true,

@@ -375,6 +375,7 @@ describe("a turn", () => {
   });
 
   it("closes the day for everyone when Google says so, and Groq answers", async () => {
+    vi.setSystemTime(new Date("2026-12-28T07:59:50Z"));
     fetchMock.mockImplementation(async (url: string) => {
       if (!url.includes("googleapis")) return groqAnswer();
       // Midnight in California passes while Google is answering.

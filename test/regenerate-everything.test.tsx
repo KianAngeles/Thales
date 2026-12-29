@@ -631,6 +631,9 @@ describe("the sentence at the end", () => {
     ["two that failed in different ways", [
       { part: "flashcards", result: failed("One.") }, { part: "quiz", result: failed("Two.") },
     ], "The flashcards failed. They weren't charged, and your old ones are still here. One. The quiz failed. It wasn't charged, and your old one is still here. Two."],
+    ["one that ran out of time", [
+      { part: "summary", result: failed("That took too long, so it was stopped. You weren't charged. Try again in a moment.") }, { part: "quiz", result: DONE },
+    ], "Your new quiz is ready. The summary failed. It wasn't charged, and your old one is still here. That took too long, so it was stopped. Try again in a moment."],
     ["the first at the limit", [
       { part: "summary", result: { status: "limit", message: "Come back later." } }, { part: "quiz", result: { status: "skipped" } },
     ], "Come back later. The summary and quiz were skipped."],

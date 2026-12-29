@@ -1,4 +1,5 @@
 import { geminiDayOpensAt } from "@/src/features/usage/domain/gemini-day";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { PublicError, redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Why a provider said no, kept rather than flattened into a sentence.
@@ -305,10 +306,16 @@ function busyMessage(waitSeconds: number | null) {
  * - Otherwise a retired model or a bad key, which only the owner can fix.
  *
  * Unless the only one asked was Gemini, and its requests are used up: then it
- * throws the usage-limit error, as when that is known before the turn.
+ * throws the usage-limit error, as when that is known before the turn. A job
+ * that ran out of time says that instead of blaming an AI.
  */
 export function providerChainError(failures: ProviderFailure[]): ProviderChainError {
   const [first] = failures;
+  const outOfTime = failures.find(({ error }) => isOutOfTime(error));
+
+  if (outOfTime) {
+    throw outOfTime.error;
+  }
 
   if (first?.error instanceof GeminiLimitReached && failures.every(({ error }) => error instanceof GeminiLimitReached)) {
     throw first.error.limit;

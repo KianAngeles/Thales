@@ -63,6 +63,7 @@ import {
   releaseAiDetailsClaim,
 } from "@/src/features/research/server/ai-source-details";
 import { MAX_SOURCES_PER_PROJECT } from "@/src/features/research/domain/limits";
+import { JobOutOfTimeError } from "@/src/lib/ai/job-deadline";
 import { UsageLimitError } from "@/src/features/usage/server/meter";
 import { prepareProjectReview } from "@/src/features/research/server/readiness";
 
@@ -303,6 +304,42 @@ describe("filling in details with AI", () => {
     expect(state.message).toContain("Google's free AI is used up for today.");
     expect(mocks.runMetered).toHaveBeenCalledTimes(2);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/research/p1");
+  });
+
+  it.each([
+    [["s1", "s2", "s3"], "There wasn't enough time for 2 papers. You weren't charged for them. You can fill them in later."],
+    [["s1", "s2"], "There wasn't enough time for 1 paper. You weren't charged for it. You can fill it in later."],
+  ])("keeps what was filled when the time is up, and says how many are left: %j", async (ids, message) => {
+    mocks.findMany.mockResolvedValue(ids.map((id) => row(id)));
+    mocks.runMetered
+      .mockImplementationOnce(async (_options: unknown, work: () => unknown) => ({ value: await work(), usage: {} }))
+      .mockRejectedValue(new JobOutOfTimeError());
+
+    expect(await fillAiDetailsAction({}, fillForm(ids, ids.length * PER_SOURCE))).toEqual({ filled: 1, message });
+    expect(mocks.runMetered).toHaveBeenCalledTimes(2);
+    // One time for the whole request, not one for each paper.
+    const [first, second] = mocks.runMetered.mock.calls.map(([options]) => (options as { startedAt: number }).startedAt);
+    expect(first).toEqual(expect.any(Number));
+    expect(second).toBe(first);
+  });
+
+  it("doesn't say the whole run was free when a paper was read and had no details", async () => {
+    mocks.extractSourceMetadata.mockResolvedValueOnce(null);
+    mocks.runMetered
+      .mockImplementationOnce(async (_options: unknown, work: () => unknown) => ({ value: await work(), usage: {} }))
+      .mockRejectedValue(new JobOutOfTimeError());
+
+    expect(await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE))).toEqual({
+      filled: 0, message: "There wasn't enough time for 1 paper. You weren't charged for it. You can fill it in later.",
+    });
+  });
+
+  it("says the usual sentence when the time was up before the first paper", async () => {
+    mocks.runMetered.mockRejectedValue(new JobOutOfTimeError());
+    expect(await fillAiDetailsAction({}, fillForm(["s1", "s2"], 2 * PER_SOURCE))).toEqual({
+      filled: 0, message: "That took too long, so it was stopped. You weren't charged. Try again in a moment.",
+    });
+    expect(mocks.runMetered).toHaveBeenCalledOnce();
   });
 
   it("carries on past a source the AI could not read", async () => {

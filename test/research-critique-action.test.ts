@@ -230,6 +230,7 @@ describe("a critique run", () => {
       {
         userId: "u1",
         timeZone: "UTC",
+        startedAt: expect.any(Number),
         feature: UsageFeature.RESEARCH_WRITING,
         estimate: { credits: 33 },
         storeChargedCredits: true,

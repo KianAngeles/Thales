@@ -28,6 +28,7 @@ import {
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type {
   GroundingLevel,
@@ -421,6 +422,8 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
         // would splice two different answers together.
         throw error;
       }
+
+      if (isOutOfTime(error)) throw error;
 
       // Logged as it happens, not only on total failure: a provider that
       // quietly drops out is why a reply carries a backup-model badge.

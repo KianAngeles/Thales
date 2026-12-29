@@ -182,6 +182,7 @@ export async function runSectionCardAction(
   _prevState: SectionCardFormState,
   formData: FormData,
 ): Promise<SectionCardFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const projectId = field(formData, "projectId");
   const sessionId = field(formData, "sessionId");
@@ -275,7 +276,7 @@ export async function runSectionCardAction(
   // format stay if it refuses: both are free and show in the Draft panel.
   const quotedCredits = formData.get("quotedCredits");
   const result = await generateSectionDraft(
-    { id: appUser.id, timeZone: appUser.timeZone },
+    { id: appUser.id, timeZone: appUser.timeZone, startedAt },
     {
       projectId,
       sectionId,

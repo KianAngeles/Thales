@@ -8,6 +8,8 @@ import {
   retryAfterSeconds,
 } from "@/src/server/guards/rate-limit";
 
+export const maxDuration = 300;
+
 // One document's study material as a Markdown file.
 //
 // `/api/export` next door hands back the whole account as JSON, which is a

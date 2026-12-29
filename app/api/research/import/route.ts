@@ -9,6 +9,8 @@ import { importScholarSource } from "@/src/features/research/server/scholar/impo
 import { LICENCE_NO_COPY_TEXT } from "@/src/features/research/domain/scholar-access";
 import { saveOpenAccessCopy } from "@/src/features/research/server/scholar/open-access-copy";
 
+export const maxDuration = 300;
+
 const inputSchema = z.object({
   projectId: z.string().min(1).max(80),
   ticket: z.string().min(1).max(64_000),

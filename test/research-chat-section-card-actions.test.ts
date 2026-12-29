@@ -245,7 +245,7 @@ describe("runSectionCardAction", () => {
     expect(mocks.setSourceAssignment).toHaveBeenCalledWith("u1", { sectionId: "part1", sourceId: "s2", assigned: true });
     expect(mocks.setPartFormat).toHaveBeenCalledExactlyOnceWith("u1", "part1", { format: "paragraphs", beneficiaries: undefined });
     expect(mocks.core).toHaveBeenCalledExactlyOnceWith(
-      { id: "u1", timeZone: "UTC" },
+      { id: "u1", timeZone: "UTC", startedAt: expect.any(Number) },
       { projectId: "p1", sectionId: "part1", mode: "STRUCTURE", quotedCredits: "42", draftConfirmed: true },
     );
     expect(mocks.runMetered).toHaveBeenCalledOnce();
