@@ -42,7 +42,7 @@ const lists: JsonList[] = [
     table: "FlashcardSet",
     read: (where) => prisma.flashcardSet.findMany({ where }),
     nested: [
-      { key: "cards", table: "Flashcard", parent: "flashcardSetId", then: "position", read: (where) => prisma.flashcard.findMany({ where }) },
+      { key: "cards", table: "Flashcard", parent: "flashcardSetId", then: "position", read: (id, userId) => prisma.flashcard.findMany({ where: { id, flashcardSet: { userId } } }) },
     ],
   },
   {
@@ -50,8 +50,8 @@ const lists: JsonList[] = [
     table: "QuizSet",
     read: (where) => prisma.quizSet.findMany({ where }),
     nested: [
-      { key: "questions", table: "QuizQuestion", parent: "quizSetId", then: "position", read: (where) => prisma.quizQuestion.findMany({ where }) },
-      { key: "attempts", table: "QuizAttempt", parent: "quizSetId", read: (where) => prisma.quizAttempt.findMany({ where }) },
+      { key: "questions", table: "QuizQuestion", parent: "quizSetId", then: "position", read: (id, userId) => prisma.quizQuestion.findMany({ where: { id, quizSet: { userId } } }) },
+      { key: "attempts", table: "QuizAttempt", parent: "quizSetId", read: (id, userId) => prisma.quizAttempt.findMany({ where: { id, quizSet: { userId } } }) },
     ],
   },
   {
@@ -59,7 +59,7 @@ const lists: JsonList[] = [
     table: "ChatSession",
     read: (where) => prisma.chatSession.findMany({ where }),
     nested: [
-      { key: "messages", table: "ChatMessage", parent: "sessionId", read: (where) => prisma.chatMessage.findMany({ where }) },
+      { key: "messages", table: "ChatMessage", parent: "sessionId", read: (id, userId) => prisma.chatMessage.findMany({ where: { id, session: { userId } } }) },
     ],
   },
   { key: "progressEvents", table: "ProgressEvent", read: (where) => prisma.progressEvent.findMany({ where }) },
@@ -68,7 +68,7 @@ const lists: JsonList[] = [
     table: "UsagePeriod",
     read: (where) => prisma.usagePeriod.findMany({ where }),
     nested: [
-      { key: "entries", table: "UsageEntry", parent: "periodId", read: (where) => prisma.usageEntry.findMany({ where }) },
+      { key: "entries", table: "UsageEntry", parent: "periodId", read: (id, userId) => prisma.usageEntry.findMany({ where: { id, period: { userId } } }) },
     ],
   },
   // R1’s question columns included: they are the student’s own words, and an

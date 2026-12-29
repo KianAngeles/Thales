@@ -248,7 +248,7 @@ function ScholarSearchForm({ projectId, atCap = false, archived = false, expande
                     <Badge size="sm" tone={row.pdfAvailable ? "primary" : "neutral"}>
                       {row.canFetchPdf ? OPEN_PDF_LABEL : row.pdfAvailable ? FREE_TO_READ_LABEL : scholarAccessLabel({
                         isOpenAccess: false, pdfReuseLicense: null,
-                        pdfUrl: row.pdfAvailable ? "pdf" : null, abstract: row.hasAbstract ? "abstract" : null,
+                        pdfUrl: row.pdfAvailable ? "pdf" : null, hasAbstract: row.hasAbstract,
                       })}
                     </Badge>
                     <span className="text-meta text-muted">{row.pdfAvailable ? "Synthesis requires a readable PDF in the project."

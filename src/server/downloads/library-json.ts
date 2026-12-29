@@ -27,7 +27,8 @@ type Nested = Order & {
   key: string;
   /** The column that names the record they belong to. */
   parent: string;
-  read: (where: { id: { in: string[] } }) => Promise<Row[]>;
+  /** Asks for the owner of the record it belongs to, since it has none of its own. */
+  read: (id: { in: string[] }, userId: string) => Promise<Row[]>;
 };
 
 export type JsonList = Order & {
@@ -68,16 +69,17 @@ const moment = (column: Prisma.Sql) => Prisma.sql`to_char(${column}, 'YYYY-MM-DD
 
 /**
  * The next ids after `last`, in order. Everything there is counts at first;
- * further on, only what existed when the download began.
+ * further on, only what existed when the download began. With `parent`, only the
+ * ids inside that one record.
  */
-function readIndex(list: JsonList, nested: Nested | undefined, userId: string, began: Date, last?: IndexRow) {
+function readIndex(list: JsonList, nested: Nested | undefined, userId: string, began: Date, last?: IndexRow, parent?: string) {
   const { table, newestFirst, then } = nested ?? list;
   const thenBy = then ? Prisma.sql`t.${name(then)}` : Prisma.sql`0::int`;
   const id = Prisma.sql`t.id COLLATE "C"`;
   const parentId = Prisma.sql`p.id COLLATE "C"`;
 
   const from = nested
-    ? Prisma.sql`${name(table)} t JOIN ${name(list.table)} p ON p.id = t.${name(nested.parent)} WHERE p."userId" = ${userId}`
+    ? Prisma.sql`${name(table)} t JOIN ${name(list.table)} p ON p.id = t.${name(nested.parent)} WHERE p."userId" = ${userId} ${parent === undefined ? Prisma.empty : Prisma.sql`AND p.id = ${parent}`}`
     : Prisma.sql`${name(table)} t WHERE t."userId" = ${userId}`;
   const keys = nested
     ? Prisma.sql`p."createdAt", ${parentId}, t."createdAt", ${thenBy}, ${id}`
@@ -106,11 +108,12 @@ function readIndex(list: JsonList, nested: Nested | undefined, userId: string, b
     ORDER BY page.place`;
 }
 
-type Found = { index: IndexRow; row: Row };
+/** Without its row when it was deleted since the index was read. */
+type Found = { index: IndexRow; row?: Row };
 
 /** One list's records in order, about 1 MB in memory at a time. */
 async function* records(input: {
-  list: JsonList; nested?: Nested; userId: string; began: Date; signal: AbortSignal; first: IndexRow[];
+  list: JsonList; nested?: Nested; userId: string; began: Date; signal: AbortSignal; first: IndexRow[]; parent?: string;
 }): AsyncGenerator<Found> {
   const { list, nested, userId, signal } = input;
 
@@ -122,20 +125,19 @@ async function* records(input: {
 
       signal.throwIfAborted();
       const page = index.slice(start, end);
-      const ids = { id: { in: page.map(({ id }) => id) } };
-      const rows = new Map((await (nested ? nested.read(ids) : list.read({ userId, ...ids }))).map((row) => [row.id, row]));
+      const id = { in: page.map((entry) => entry.id) };
+      const rows = new Map((await (nested ? nested.read(id, userId) : list.read({ userId, id }))).map((row) => [row.id, row]));
 
       for (const entry of page) {
         const row = rows.get(entry.id);
         rows.delete(entry.id);
-        // Gone when it was deleted since the index was read.
-        if (row) yield { index: entry, row };
+        yield { index: entry, row };
       }
     }
 
     if (index.length < INDEX_ROWS || list.orderBy) return;
     signal.throwIfAborted();
-    index = await readIndex(list, nested, userId, input.began, index.at(-1));
+    index = await readIndex(list, nested, userId, input.began, index.at(-1), input.parent);
   }
 }
 
@@ -170,12 +172,13 @@ export async function openLibrary(userId: string, began: Date, lists: JsonList[]
     for (const { list, index, nested: indexes } of first) {
       const inside = (list.nested ?? []).map((nested, n) => {
         const all = records({ ...reading, list, nested, first: indexes[n]! });
-        return { key: nested.key, parent: nested.parent, all, next: undefined as IteratorResult<Found> | undefined };
+        return { key: nested.key, nested, all, next: undefined as IteratorResult<Found> | undefined };
       });
       let written = 0;
       yield `,\n  ${JSON.stringify(list.key)}: [`;
 
       for await (const { index: parent, row } of records({ ...reading, list, first: index })) {
+        if (!row) continue;
         yield `${written++ ? "," : ""}\n    `;
         const value = list.write ? list.write(row as never) : row;
         if (inside.length === 0) {
@@ -186,14 +189,26 @@ export async function openLibrary(userId: string, began: Date, lists: JsonList[]
         yield open(value, 2);
         for (const children of inside) {
           let count = 0;
+          let gone = false;
+          const child = (record: Row) => `${count++ ? "," : ""}\n        ${indented(record, 4)}`;
           yield `,\n      ${JSON.stringify(children.key)}: [`;
           children.next ??= await children.all.next();
           // Both come in the order of the parents, so one walk is enough. Those
           // of a parent that is no longer there are passed over.
           while (!children.next.done && before(children.next.value.index, parent)) children.next = await children.all.next();
           while (!children.next.done && children.next.value.index.parentId === parent.id) {
-            yield `${count++ ? "," : ""}\n        ${indented(children.next.value.row, 4)}`;
+            if (children.next.value.row) yield child(children.next.value.row);
+            else gone = true;
             children.next = await children.all.next();
+          }
+          // None left of those it had: a deck or quiz made again since the index
+          // was read has new ones. All its old ids are behind us and none was
+          // written, so nothing can come twice.
+          if (gone && count === 0) {
+            signal.throwIfAborted();
+            const now = { ...reading, began: new Date(), list, nested: children.nested, parent: parent.id };
+            const anew = await readIndex(list, children.nested, userId, now.began, undefined, parent.id);
+            for await (const { row: fresh } of records({ ...now, first: anew })) if (fresh) yield child(fresh);
           }
           yield count ? "\n      ]" : "]";
         }

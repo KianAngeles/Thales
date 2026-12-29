@@ -51,7 +51,7 @@ async function addAll(count = 2) {
 const row = (n: number, extra: Partial<PaperCardRow> = {}): PaperCardRow => ({
   key: `k${n}`, provider: "openalex", externalId: `W${n}`, doi: null, title: `Paper ${n}`,
   authors: [{ family: "Doe", given: "J" }], year: 2020, publication: "Journal of Sleep", type: null,
-  abstract: "Hidden abstract text", citedByCount: 1, isOpenAccess: false, pdfUrl: null, landingUrl: null, ...extra,
+  abstract: "Hidden abstract text", hasAbstract: true, citedByCount: 1, isOpenAccess: false, pdfUrl: null, landingUrl: null, ...extra,
 });
 const card = (results: PaperCardRow[]): PapersCard =>
   ({ kind: "papers", query: "sleep memory", filters: {}, results, pages: [], failedProviders: [] });
@@ -167,7 +167,7 @@ const arxivPdf = (n: number) => row(n, { pdfUrl: `https://arxiv.org/pdf/2101.000
 
 it("labels each row by what adding will really store", () => {
   const inProject = { projectMatch: { kind: "same" as const, sourceId: "s", needsCard: false } };
-  render(<ChatPapersCard card={card([allowedPdf(1), arxivPdf(2), row(3), row(4, { abstract: null }),
+  render(<ChatPapersCard card={card([allowedPdf(1), arxivPdf(2), row(3), row(4, { abstract: null, hasAbstract: false }),
     row(5, { pdfUrl: "https://journals.example.org/5.pdf", ...inProject })])} {...ids} />);
   expect(screen.getByText("Open PDF · we'll try to save it")).toBeTruthy();
   expect(screen.getByText("Free to read · add the PDF yourself")).toBeTruthy();
@@ -414,7 +414,7 @@ it("labels each added row by what was stored, not what the search offered", asyn
     k4: { status: "added", sourceId: "src-4", pdf: "failed" },
   });
   render(<ChatPapersCard card={card([allowedPdf(1), allowedPdf(2), row(3, { pmcid: "PMC1" }), allowedPdf(4)].map((entry, index) =>
-    index === 3 ? { ...entry, abstract: null } : entry))} {...ids} />);
+    index === 3 ? { ...entry, abstract: null, hasAbstract: false } : entry))} {...ids} />);
   fireEvent.click(screen.getByRole("button", { name: "Select all new" }));
   fireEvent.click(screen.getByRole("button", { name: "Add 4 to project" }));
   await screen.findByText("4 added");

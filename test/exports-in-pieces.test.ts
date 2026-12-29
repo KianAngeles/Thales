@@ -86,6 +86,13 @@ beforeEach(async () => {
   } });
   await prisma.user.create({ data: { id: "lee", email: "lee@example.test" } });
   await prisma.document.create({ data: { id: "lees", userId: "lee", title: "Lee's", content: "Lee's words" } });
+  await prisma.flashcardSet.create({ data: { id: "lees-deck", userId: "lee", title: "Lee's", cards: { create: { id: "lees-card", prompt: "Lee's", answer: "Lee's", position: 0 } } } });
+  await prisma.quizSet.create({ data: {
+    id: "lees-quiz", userId: "lee", title: "Lee's", model: "m", documentId: "lees", sourceDocumentIds: [], attempts: { create: { id: "lees-try", correctAnswers: 0, totalQuestions: 1, answers: [{ by: "Lee's" }] } },
+    questions: { create: { id: "lees-question", prompt: "Lee's", choices: ["Lee's", "b", "c", "d"], correctChoice: 0, explanation: "Lee's", position: 0 } },
+  } });
+  await prisma.chatSession.create({ data: { id: "lees-chat", userId: "lee", title: "Lee's", messages: { create: { id: "lees-message", role: "USER", content: "Lee's" } } } });
+  await prisma.usagePeriod.create({ data: { id: "lees-day", userId: "lee", dayKey: "day1", periodEnd: at(1), entries: { create: { id: "lees-entry", userId: "lee", feature: "CHAT", status: "SETTLED", estimatedCredits: 5, model: "Lee's", expiresAt: at(3) } } } });
   read.statements = read.bytes = read.texts.length = 0;
 });
 
@@ -179,7 +186,7 @@ describe("export everything", () => {
 
     expect(file).toBe(old);
     const library = JSON.parse(file) as Record<string, Record<string, unknown>[]>;
-    expect(file).not.toContain("Lee's");
+    expect(file).not.toMatch(/lee/i);
     if (!what.includes("everything")) return;
     // The comparison means something only when no list and no column is empty.
     const lists = Object.entries(library).filter(([, value]) => Array.isArray(value));
@@ -189,6 +196,17 @@ describe("export everything", () => {
     for (const [name, rows] of [...lists, ...nested]) {
       expect(rows.length, name).toBeGreaterThan(1);
       for (const key of Object.keys(rows[0]!)) expect(rows.some((row) => row[key] !== null), `${name}.${key}`).toBe(true);
+    }
+  });
+
+  it("asks for the owner in every read of a record, those inside another record too", async () => {
+    await everyKind();
+    read.texts.length = 0;
+    await (await (await everything())(request())).text();
+    for (const table of ["Flashcard", "QuizQuestion", "QuizAttempt", "ChatMessage", "UsageEntry", "Document", "ResearchSection"]) {
+      const reads = read.texts.filter((sql) => sql.includes(`FROM "public"."${table}"`));
+      expect(reads.length, table).toBeGreaterThan(0);
+      for (const sql of reads) expect(sql.slice(sql.indexOf(" WHERE ")), table).toContain('"userId" = ');
     }
   });
 
@@ -292,11 +310,14 @@ describe("export everything", () => {
       await prisma.chatSession.delete({ where: { id: "chat1" } });
       await prisma.flashcard.deleteMany({ where: { flashcardSetId: "deck0" } });
       await prisma.flashcard.create({ data: { id: "new-card", flashcardSetId: "deck0", prompt: "New", answer: "", position: 0, createdAt: new Date(NOW.getTime() + 5) } });
+      // A quiz made again: its attempts go too.
+      await prisma.quizQuestion.deleteMany({ where: { quizSetId: "quiz1" } });
+      await prisma.quizQuestion.createMany({ data: [1, 0].map((position) => ({ id: `new-question-${position}`, quizSetId: "quiz1", prompt: "New", choices: ["a", "b", "c", "d"], correctChoice: 0, explanation: "", position, createdAt: new Date(NOW.getTime() + 5) })) });
       await prisma.$executeRaw`UPDATE "ResearchSection" SET "order" = 50 - "order"`;
       await prisma.summary.updateMany({ data: { content: "Changed" } });
       await prisma.document.create({ data: { id: "new", userId: "sam", title: "New", content: "", createdAt: new Date(NOW.getTime() + 5) } });
     });
-    const library = JSON.parse(joined(all)) as Record<string, { id: string; content: string; messages: []; cards: [] }[]>;
+    const library = JSON.parse(joined(all)) as Record<string, { id: string; content: string; messages: []; cards: { id: string }[]; questions: { id: string }[]; attempts: [] }[]>;
     const ids = (list: string) => library[list]!.map(({ id }) => id);
 
     expect(changed).toBe(true);
@@ -305,10 +326,27 @@ describe("export everything", () => {
     ]);
     // Its summary, deck, quiz and chat went with "doc9"; what is left is as it was when it was read.
     expect(library.summaries!.map(({ id, content }) => [id, content])).toEqual([["sum8", "Changed"]]);
-    expect(library.flashcardSets!.map(({ id, cards }) => [id, cards.length])).toEqual([["deck1", 0], ["deck0", 0]]);
-    expect(ids("quizSets")).toEqual(["quiz1"]);
+    // A deck or quiz made again comes with its new cards or questions.
+    expect(library.flashcardSets!.map(({ id, cards }) => [id, cards.map((card) => card.id)])).toEqual([["deck1", []], ["deck0", ["new-card"]]]);
+    expect(library.quizSets!.map(({ id, questions, attempts }) => [id, questions.map((question) => question.id), attempts])).toEqual([["quiz1", ["new-question-0", "new-question-1"], []]]);
     expect(library.chatSessions!.map(({ id, messages }) => [id, messages.length])).toEqual([["chat2", 0]]);
     expect(ids("researchSections")).toEqual(["sec2", "sec3", "sec1", "sec0"]);
+  });
+
+  it("holds no card twice when a deck whose ids take two reads is made again", async () => {
+    await longDocuments(12);
+    const cards = (prefix: string, count: number, second: number) => db.query(`INSERT INTO "Flashcard" (id, "flashcardSetId", prompt, answer, position, "createdAt")
+      SELECT $1 || lpad(n::text, 5, '0'), 'big', '', '', n, timestamp '2026-01-01' + $3::int * interval '1 second' FROM generate_series(1, $2::int) n`, [prefix, count, second]);
+    await prisma.flashcardSet.create({ data: { id: "big", userId: "sam", title: "Big" } });
+    await cards("old", 2_500, 0);
+    const all = await pieces(await (await everything())(request()), async (n) => {
+      if (n !== 3) return;
+      await prisma.flashcard.deleteMany({ where: { flashcardSetId: "big" } });
+      // Saved at the last moment before the download began.
+      await cards("new", 30, 60);
+    });
+    const { flashcardSets } = JSON.parse(joined(all)) as { flashcardSets: { cards: { id: string }[] }[] };
+    expect(flashcardSets[0]!.cards.map(({ id }) => id)).toEqual(Array.from({ length: 30 }, (_, n) => `new${String(n + 1).padStart(5, "0")}`));
   });
 
   it.each([false, true])("breaks off when reading fails halfway, so the browser reports it (compressed: %s)", async (compress) => {

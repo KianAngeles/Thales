@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { createDatabase } from "./support/database";
 
 // The host cuts off an answer above 4.5 MB, and what a page hands to the
@@ -91,15 +92,21 @@ describe("a page hands the browser only what it shows", () => {
   });
 });
 
-it("the sidebar, on every page, gets at most 8,000 characters of a chat's last message", async () => {
+it("the sidebar, on every page, gets the start of a long reply, and a student's own message whole", async () => {
+  // The most a message can be, 24 KB: more than 8,000 as JavaScript counts an emoji.
+  const own = `${"😀".repeat(5_300)}${"a".repeat(2_600)}end`;
+  expect(validateStudyPartnerMessage(own)).toMatchObject({ ok: true });
+  expect(own.length).toBeGreaterThan(13_000);
+  await prisma.chatSession.create({ data: { userId: "sam", title: "Own", mode: "GENERAL", messages: { create: { role: "USER", content: own } } } });
+  await prisma.chatSession.create({ data: { userId: "sam", title: "Emoji", mode: "GENERAL", messages: { create: { role: "ASSISTANT", content: `${"x".repeat(7_999)}😀 more` } } } });
   await prisma.chatSession.create({ data: { userId: "sam", title: "Papers", mode: "GENERAL", messages: { create: { role: "ASSISTANT", content: "x".repeat(60_000) } } } });
   await prisma.chatSession.create({ data: { userId: "sam", title: "Short", mode: "GENERAL", messages: { create: { role: "USER", content: "sleep and memory" } } } });
   const { listStudyPartnerSessionsForCurrentUser } = await import("@/src/features/study-partner/server/sessions");
   const chats = Object.fromEntries((await listStudyPartnerSessionsForCurrentUser()).map((chat) => [chat.title, chat.messages[0].content]));
-  expect(chats).toEqual({ Papers: "x".repeat(8_000), Short: "sleep and memory" });
+  expect(chats).toEqual({ Papers: "x".repeat(8_000), Short: "sleep and memory", Own: own, Emoji: "x".repeat(7_999) });
 });
 
-it("a chat's paper results come without their abstracts, which no screen shows; the saved card keeps them", async () => {
+it("a chat's paper results say whether there is an abstract, without its text; the saved card keeps it", async () => {
   await prisma.researchProject.create({ data: { id: "project", userId: "sam", title: "Sleep" } });
   const { storeResearchCard } = await import("@/src/features/research/domain/chat-reply");
   const row = {
@@ -110,6 +117,6 @@ it("a chat's paper results come without their abstracts, which no screen shows; 
   await prisma.chatSession.create({ data: { id: "chat", userId: "sam", title: "Chat", mode: "RESEARCH", researchProjectId: "project", messages: { create: { role: "ASSISTANT", content } } } });
   const { readProjectResearchChat } = await import("@/src/features/research/server/chats");
   const thread = await readProjectResearchChat("sam", "project", "chat");
-  expect(thread?.turns[0]).toMatchObject({ card: { results: [{ title: "Sleep and recall", abstract: null }] } });
+  expect(thread?.turns[0]).toMatchObject({ card: { results: [{ title: "Sleep and recall", abstract: null, hasAbstract: true }] } });
   expect(content).toContain("a long abstract");
 });

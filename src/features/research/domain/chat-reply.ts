@@ -25,8 +25,11 @@ export type ProjectMatch = {
   /** What the matching source holds now, so its row says so. */
   access?: "FULL_TEXT" | "ABSTRACT_ONLY" | "METADATA_ONLY";
 };
-/** projectMatch is filled live and is never stored. */
-export type PaperCardRow = ScholarResult & { projectMatch?: ProjectMatch | null };
+/**
+ * projectMatch and hasAbstract are filled live and never stored. The browser
+ * gets hasAbstract in place of the abstract's text.
+ */
+export type PaperCardRow = ScholarResult & { projectMatch?: ProjectMatch | null; hasAbstract?: boolean };
 export type LibraryMatch = { documentId: string; title: string };
 /** libraryLive is filled live from the student's Library and is never stored. */
 export type LibraryLive = Record<string, { state: "addable" | "in-project" | "removed"; sourceId?: string; addedAt?: string }>;

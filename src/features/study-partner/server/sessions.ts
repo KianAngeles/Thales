@@ -1,13 +1,12 @@
 import "server-only";
 
 import { cache } from "react";
-import { ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client";
+import { ChatMessageRole, ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client";
 import {
   getDocumentStudyState,
   type DocumentStudyStateInput,
 } from "@/src/features/documents/server/documents";
 import { prisma } from "@/src/lib/db/client";
-import { maxStudyPartnerMessageCharacters } from "@/src/features/study-partner/domain/message";
 import { buildQuizHref, type QuizChatAction } from "@/src/features/study-partner/domain/quiz-chat-action";
 import type { ClosedQuizOffer, QuizOffer } from "@/src/features/study-partner/domain/quiz-offer";
 import { readChatDocumentSizes } from "@/src/features/study-partner/server/message-price";
@@ -249,6 +248,18 @@ async function toThreadWithOffers<
     .map((message) => ({ ...message, quizOffer: offers.get(message.id) ?? null }));
 }
 
+const REPLY_SEARCH_CHARS = 8_000;
+
+/**
+ * What the sidebar's search gets of a chat's last message, sent with every page.
+ * A student's own message is whole: it is 24 KB at most. A reply is cut, since a
+ * saved list of papers can be very long, so a word late in a long reply isn't
+ * found. Never cut inside a character.
+ */
+function searchableText({ role, content }: { role: ChatMessageRole; content: string }) {
+  return role === ChatMessageRole.USER ? content : content.slice(0, REPLY_SEARCH_CHARS).replace(/[\uD800-\uDBFF]$/, "");
+}
+
 export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
   // Signed-out visitors browse this surface read-only, so it returns
   // empty rather than redirecting.
@@ -271,10 +282,9 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
     select: chatSessionListSelect,
   });
 
-  // Sent with every page, for the sidebar's search. Only a saved list of papers is far longer than this.
   return sessions.map((session) => ({
     ...session,
-    messages: session.messages.map((message) => ({ ...message, content: message.content.slice(0, maxStudyPartnerMessageCharacters) })),
+    messages: session.messages.map((message) => ({ ...message, content: searchableText(message) })),
   }));
 });
 
