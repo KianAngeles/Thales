@@ -137,3 +137,18 @@ it("takes the notice out of the address without dropping an action that runs", a
   await settled();
   expect(routerTold()).toEqual(["?view=quiz"]);
 });
+
+it("keeps no older change for the same place once the router has the newest", async () => {
+  let finish: () => void = () => {};
+  const action = trackAction(new Promise<void>((resolve) => { finish = resolve; }));
+  openQuiz();
+  finish();
+  await action;
+  // Nothing runs any more, but the router hasn't been told yet.
+  expect(isActionPending()).toBe(false);
+  replaceAddress("view", (url) => url.searchParams.delete("view"));
+  expect(window.location.search).toBe("");
+  await settled();
+  expect(window.location.search).toBe("");
+  expect(routerTold()).toEqual([""]);
+});

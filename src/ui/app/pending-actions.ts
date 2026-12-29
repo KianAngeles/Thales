@@ -89,6 +89,8 @@ export function replaceAddress(key: string, change: AddressChange) {
     // Null, not the current state: that carries Next's own mark, and a call with
     // it is hidden from the router, whose next refresh puts the old address back.
     window.history.replaceState(null, "", url);
+    // An older change still owed would undo this one.
+    owed.delete(key);
     return;
   }
 

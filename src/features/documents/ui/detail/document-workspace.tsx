@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
 import type { DocumentView } from "@/src/features/documents/domain/document-view";
 import {
   DocumentViewProvider,
@@ -70,7 +70,8 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
   }, []);
 
   // An action that redirects draws this again from scratch, on the tab it names.
-  useEffect(() => () => forgetAddress("view"), []);
+  // A layout effect: a passive one can come after the timer that tells the router.
+  useLayoutEffect(() => () => forgetAddress("view"), []);
 
   return (
     <DocumentViewProvider value={{ view, setView }}>
