@@ -17,7 +17,9 @@ import {
   estimateChatTurn,
   estimateGeneration,
   estimateStudySet,
+  estimateSummary,
   regenerateAllPrice,
+  regeneratePrices,
   storedSourceSize,
   studySetOutputTokens,
   studySetPrices,
@@ -91,6 +93,7 @@ describe("a collection's words", () => {
     storagePath: null,
     extractedText: null,
     extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
+    pageCount: null,
     summary: null,
     ...overrides,
   });
@@ -212,6 +215,7 @@ describe("the page's price equals the server's", () => {
     extractedText: "x".repeat(40_000),
     extractionStatus: DocumentExtractionStatus.READY,
     fileSizeBytes: bytes,
+    pageCount: null as number | null,
     hasPdf: true,
   };
 
@@ -227,6 +231,12 @@ describe("the page's price equals the server's", () => {
 
   it("for a PDF", () => {
     expectSame(record, context(bytes));
+  });
+
+  it.each([1, 20, 141])("for a PDF of %i counted pages, whatever its size", (pageCount) => {
+    expectSame({ ...record, pageCount }, { ...context(bytes), pageCount });
+    expect(storedSourceSize({ ...record, extractedText: null, pageCount, fileSizeBytes: 1 }).promptChars)
+      .toBe(storedSourceSize({ ...record, extractedText: null, pageCount, fileSizeBytes: 20_000_000 }).promptChars);
   });
 
   it("for a PDF whose size rounds up a page only once base64-padded", () => {
@@ -282,8 +292,8 @@ describe("the count is charged once", () => {
   });
 
   it("prices a 10-page PDF", () => {
-    expect(studySetPrices(size, "flashcards")).toEqual({ 10: 53, 20: 75, 30: 96 });
-    expect(studySetPrices(size, "quiz")).toEqual({ 10: 83, 20: 135, 30: 187 });
+    expect(studySetPrices(size, "flashcards")).toEqual({ 10: 84, 20: 106, 30: 129 });
+    expect(studySetPrices(size, "quiz")).toEqual({ 10: 115, 20: 169, 30: 223 });
   });
 });
 
@@ -317,6 +327,32 @@ describe("the price of Regenerate everything", () => {
     expect(regenerateAllPrice(size, { ...nothing, flashcards: 1 })).toBe(
       estimateStudySet({ size, kind: "flashcards", count: 4 }).credits,
     );
+  });
+});
+
+describe("the prices of the parts of Regenerate everything", () => {
+  const parts = { summary: true, flashcards: 8, quiz: 12 };
+
+  it("add up to the one price, and leave out what isn't there", () => {
+    const size = studySourceSize([note(2_000)]);
+    const prices = regeneratePrices(size, parts);
+
+    expect(Object.keys(prices)).toEqual(["summary", "flashcards", "quiz"]);
+    expect(prices.summary! + prices.flashcards! + prices.quiz!).toBe(regenerateAllPrice(size, parts));
+    expect(regeneratePrices(size, { summary: false, flashcards: 0, quiz: 12 })).toEqual({ quiz: prices.quiz });
+  });
+
+  it("don't count the saved summary for the cards and the quiz, and never rise because of that", () => {
+    const without = studySourceSize([note(2_000)]);
+    const size = studySourceSize([{ ...note(2_000), summary: "s".repeat(30_000) }]);
+    const prices = regeneratePrices(size, parts);
+
+    expect(prices.flashcards).toBe(regeneratePrices(without, parts).flashcards);
+    expect(prices.quiz).toBe(regeneratePrices(without, parts).quiz);
+    expect(prices.summary).toBe(estimateSummary(size).credits);
+    // Made by themselves, they still count it.
+    expect(prices.flashcards).toBeLessThan(estimateStudySet({ size, kind: "flashcards", count: 8 }).credits);
+    expect(prices.quiz).toBeLessThan(estimateStudySet({ size, kind: "quiz", count: 12 }).credits);
   });
 });
 

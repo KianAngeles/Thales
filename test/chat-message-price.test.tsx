@@ -73,6 +73,24 @@ function shown(box: HTMLElement) {
 }
 
 describe("the number", () => {
+  // Hold for "Why?" and the line's price, as they were when an AI named each new
+  // chat (92ff2c67). Naming chats without one must not make a message dearer.
+  it.each([
+    ["nothing else", 0, 0, 0, false, [45, 70], [27, 45], [18, 30]],
+    ["a history", 5_000, 0, 0, false, [65, 90], [39, 55], [26, 35]],
+    ["the small window", 0, 6_000, 0, false, [68, 95], [41, 55], [27, 40]],
+    ["notes and a long history", 10_240, 0, 12_000, false, [115, 150], [69, 90], [46, 60]],
+    ["a short PDF", 0, 0, 24_000, true, [129, 165], [77, 100], [52, 65]],
+    ["a long PDF in the small window", 5_000, 1_000, 80_000, true, [302, 375], [181, 225], [121, 150]],
+    ["a very long PDF", 0, 0, 580_000, true, [1_686, 2_055], [1_011, 1_235], [674, 825]],
+  ] as const)("is no higher than when an AI named the chat: %s", (_what, historyChars, navigationChars, chars, hasPdf, gemini, groq, openRouter) => {
+    for (const [provider, [held, line]] of [["GEMINI", gemini], ["GROQ", groq], ["OPENROUTER", openRouter]] as const) {
+      const sizes = { provider, historyChars, navigationChars, document: chars ? { chars, hasPdf } : null };
+      expect(estimateSizedChatTurn({ ...sizes, message: "Why?" }).credits, provider).toBeLessThanOrEqual(held);
+      expect(chatMessagePrice(sizes), provider).toBeLessThanOrEqual(line);
+    }
+  });
+
   const holds = (message: string, sizes = { historyChars: 5_000, navigationChars: 1_000, document: large }) =>
     estimateSizedChatTurn({ provider: "GEMINI", message, ...sizes }).credits;
 
@@ -217,6 +235,51 @@ describe("the small window", () => {
     await act(async () => { rerender(chat({ chars: 20_000, hasPdf: false })); });
     expect(shown(box)).toBe(text(priceOf(0, { chars: 20_000, hasPdf: false }, 6_000)));
     expect(requests()).toHaveLength(before);
+  });
+
+  describe("after a message that counted the pages of its PDF", () => {
+    const counted = { chars: 293_280, hasPdf: true };
+    async function send(chat: (chatSize: typeof small) => ReactNode) {
+      Object.assign(widget, { documentId: "a", documentTitle: "Notes", messagePricing: { provider: "GEMINI", navigationChars: 6_000, document: large } });
+      mocks.refresh.mockReset();
+      let rerender!: (node: ReactNode) => void;
+      await act(async () => { ({ rerender } = render(chat(large))); });
+      // The page, asked again, gives the size as the server now has it.
+      mocks.refresh.mockImplementation(() => rerender(chat(counted)));
+      const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Thales" });
+      fireEvent.change(box, { target: { value: "Why?" } });
+      await act(async () => { fireEvent.submit(box.form!); });
+      return box;
+    }
+    const inline = (chatSize: typeof small) => <ChatWidget variant="inline" document={{ id: "a", title: "Notes", chatSize }} preferredProvider="GEMINI" />;
+
+    it("shows the price at the real pages", async () => {
+      const box = await send(inline);
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(shown(box)).toBe(text(priceOf(4 + 9_000, counted, 6_000)));
+    });
+
+    it("shows it too when the reply failed, since the pages are counted by then", async () => {
+      events = [{ type: "error", message: "Try again." }];
+      const box = await send(inline);
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(shown(box)).toBe(text(priceOf(0, counted, 6_000)));
+    });
+
+    it("leaves the page alone when the session ended, so the sign-in prompt stays", async () => {
+      const answer = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (url, init) => (String(url).includes("/messages") ? Response.json({}, { status: 401 }) : answer(url, init)));
+      await send(inline);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("leaves the page alone from the corner of another page, where no document is read", async () => {
+      mocks.refresh.mockReset();
+      const box = await open();
+      fireEvent.change(box, { target: { value: "Why?" } });
+      await act(async () => { fireEvent.submit(box.form!); });
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
   });
 
   it.each([

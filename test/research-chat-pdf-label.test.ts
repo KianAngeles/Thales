@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { canStoreScholarPdf, PDF_SAVED_WITHOUT_TEXT } from "@/src/features/research/domain/scholar-pdf";
 import { chatCardAccessLabel } from "@/src/features/research/domain/scholar-access";
 
-const result = (pdfUrl: string | null, extra: { pdfReuseLicense?: string; abstract?: string | null } = {}) => ({
-  pdfUrl, isOpenAccess: Boolean(pdfUrl), abstract: "An abstract.", ...extra,
+const result = (pdfUrl: string | null, extra: { pdfReuseLicense?: string; hasAbstract?: boolean } = {}) => ({
+  pdfUrl, isOpenAccess: Boolean(pdfUrl), hasAbstract: true, ...extra,
 });
 
 it("can store a PDF when any known link's own licence allows it", () => {
@@ -33,7 +33,7 @@ it("labels a row by what adding it will really store", () => {
     .toBe("Open PDF · we'll try to save it");
   expect(chatCardAccessLabel(result("https://arxiv.org/pdf/2101.00001"))).toBe("Free to read · add the PDF yourself");
   expect(chatCardAccessLabel(result(null))).toBe("Abstract only");
-  expect(chatCardAccessLabel(result(null, { abstract: null }))).toBe("Metadata only");
+  expect(chatCardAccessLabel(result(null, { hasAbstract: false }))).toBe("Metadata only");
 });
 
 it("names the message a scanned PDF leaves behind", () => {
@@ -51,5 +51,5 @@ it("says a PDF the licence does not let Thales keep is free to read, whatever th
   expect(chatCardAccessLabel(result("https://arxiv.org/pdf/2101.00001", { pdfReuseLicense: "cc-by-sa-4.0" }))).toBe(free);
   expect(chatCardAccessLabel({ ...result(null), pdfLinks: [{ url: pub, license: "cc-by-nc", repository: false }] })).toBe(free);
   expect(chatCardAccessLabel(result(null))).toBe("Abstract only");
-  expect(chatCardAccessLabel(result(null, { abstract: null }))).toBe("Metadata only");
+  expect(chatCardAccessLabel(result(null, { hasAbstract: false }))).toBe("Metadata only");
 });

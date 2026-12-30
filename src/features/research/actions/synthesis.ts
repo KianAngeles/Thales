@@ -52,6 +52,7 @@ export async function generateSynthesisAction(
   _prevState: SynthesisFormState,
   formData: FormData,
 ): Promise<SynthesisFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
 
@@ -103,10 +104,10 @@ export async function generateSynthesisAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.RESEARCH_SYNTHESIS,
         // Sized from the prompt this run will send, pack included (#101).
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

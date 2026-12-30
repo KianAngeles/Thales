@@ -13,7 +13,7 @@ const providerLabels: Record<string, string> = {
 };
 
 /**
- * "gemini-2.5-flash" → "Gemini 2.5 Flash". A model id is a slug, and the
+ * "gemini-3.5-flash-lite" → "Gemini 3.5 Flash Lite". A model id is a slug, and the
  * label is read, not parsed; the raw id stays in the tooltip.
  */
 export function formatModelName(model: string): string {

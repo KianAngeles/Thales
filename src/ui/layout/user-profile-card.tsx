@@ -6,6 +6,7 @@ import { signOutAction } from "@/src/features/auth/actions/auth";
 import { displayNameOrEmail } from "@/src/features/settings/domain/display-name";
 import { UsageSummary } from "@/src/features/usage/ui/usage-summary";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
+import { trackAction } from "@/src/ui/app/pending-actions";
 import { sidebarFocus, sidebarHover, sidebarMenuItems } from "@/src/ui/layout/sidebar-controls";
 import { Menu, MenuItem, MenuLinkItem } from "@/src/ui/menu";
 
@@ -118,7 +119,7 @@ export function UserProfileCard({
       }
     >
       <MenuLinkItem href="/settings">Settings</MenuLinkItem>
-      <form action={signOutAction}>
+      <form action={(formData) => trackAction(signOutAction(formData))}>
         {/* So signing out leaves you on this page, signed out, rather than at a
             login form. */}
         <input type="hidden" name="pathname" value={pathname} />

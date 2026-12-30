@@ -11,6 +11,7 @@ vi.mock("@/src/server/progress", async () => ({ recordProgressEvent: (await impo
 vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: async () => ({ preferredProvider: "GEMINI", researchDraftMode: "up_to_draft" }),
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", async () => ({
   ...(await import("./support/priced-research")).period,
   adjustForAbsorbedCredits: (await vi.importActual<typeof import("@/src/features/usage/server/period")>("@/src/features/usage/server/period")).adjustForAbsorbedCredits,
@@ -26,7 +27,7 @@ const ANSWERS = { COACH: answers.sectionCoach, STRUCTURE: answers.structure, DRA
 
 async function run(mode: Mode, quotedCredits: string | null, answer: unknown = ANSWERS[mode]) {
   provider.answer = answer;
-  return generateSectionDraft({ id: "owner", timeZone: "UTC" }, {
+  return generateSectionDraft({ id: "owner", timeZone: "UTC", startedAt: Date.now() }, {
     projectId: "p1", sectionId: "part1", mode, quotedCredits, draftConfirmed: true,
   });
 }

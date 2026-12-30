@@ -3,7 +3,7 @@ import "server-only";
 import type { ResearchChatContext } from "@/src/features/research/server/research-chat";
 import type { ResearchHistory } from "@/src/features/research/server/chat-history";
 import { turnFits } from "@/src/features/study-partner/server/draft-prompt";
-import { isGeminiUsedUp } from "@/src/features/usage/server/period";
+import { isGeminiUsedUp } from "@/src/features/usage/server/gemini-day";
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { getGroqProvider, getOpenRouterProvider } from "@/src/lib/ai/providers/index";
@@ -27,6 +27,11 @@ export type ResearchChatPlan = {
   smaller: () => ResearchChatRequest[];
   /** What the providers open to this student can be sent. Null when none can take even the fewest papers. */
   sent: ResearchChatRequest | null;
+  /**
+   * Planned without Gemini only because its count couldn't be read. A price can't
+   * be named from it, and nothing to send doesn't mean the request is too large.
+   */
+  countUnread: boolean;
 };
 
 export async function planResearchChat(input: {
@@ -53,10 +58,23 @@ export async function planResearchChat(input: {
     grounding: RESEARCH_CHAT_GROUNDING,
   }));
 
-  // Gemini takes any request while the student has some left today. With no
-  // provider but Gemini there is nothing to fit: the meter refuses at the limit.
-  const whole = providers.length === 0 || fits(full) ||
-    (isGeminiConfigured() && !(await isGeminiUsedUp(input.userId)));
+  let countUnread = false;
+  const geminiIsOpen = async () => {
+    if (!isGeminiConfigured()) return false;
 
-  return { full, smaller, sent: whole ? full : smaller().find(fits) ?? null };
+    try {
+      return !(await isGeminiUsedUp(input.userId));
+    } catch (error) {
+      // As if used up: the next AI can still answer, with the papers it can take.
+      console.error("[research.chat] could not read the count of Google AI requests:", error);
+      countUnread = true;
+      return false;
+    }
+  };
+
+  // Gemini takes any request while it has some left for this student. With no
+  // provider but Gemini there is nothing to fit: the meter refuses at the limit.
+  const whole = providers.length === 0 || fits(full) || (await geminiIsOpen());
+
+  return { full, smaller, sent: whole ? full : smaller().find(fits) ?? null, countUnread };
 }

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { isUsageLimitError } from "@/src/features/usage/server/meter";
 import { FabricatedCitationError } from "@/src/features/research/domain/question";
 import { BareCitationError } from "@/src/features/research/server/citation-validation";
@@ -107,7 +108,7 @@ export function getErrorMessage(
   fallback: string,
   context = "request",
 ) {
-  if (isUsageLimitError(error)) {
+  if (isUsageLimitError(error) || isOutOfTime(error)) {
     return error.message;
   }
 

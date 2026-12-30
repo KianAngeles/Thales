@@ -322,7 +322,7 @@ describe("the Gemini opt-in states its cost first", () => {
     const state = await generateSourceCardFromPdfAction({}, form());
 
     expect(state.confirmationRequired).toBe(true);
-    expect(state.message).toMatch(/Gemini/);
+    expect(state.message).toMatch(/Google AI/);
     expect(mocks.runMetered).not.toHaveBeenCalled();
     expect(mocks.generateSourceCardFromPdf).not.toHaveBeenCalled();
   });
@@ -351,9 +351,18 @@ describe("the Gemini opt-in states its cost first", () => {
       form({ confirmed: "true" }),
     );
 
-    expect(state.message).toBeTruthy();
+    expect(state.message).toBe("This PDF extracted cleanly, so its card can be built from text without spending a Google AI request. Use the ordinary card action.");
     expect(mocks.runMetered).not.toHaveBeenCalled();
     expect(mocks.generateSourceCardFromPdf).not.toHaveBeenCalled();
+  });
+
+  it("says Google AI, like the page, when the read fails", async () => {
+    mocks.generateSourceCardFromPdf.mockRejectedValue(new Error("internal"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const state = await generateSourceCardFromPdfAction({}, form({ confirmed: "true" }));
+
+    expect(state.message).toMatch(/^Google AI could not read this PDF\. Nothing was saved\./);
   });
 
   it("records the card as not degraded, because Gemini read the file", async () => {

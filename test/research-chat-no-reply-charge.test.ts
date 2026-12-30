@@ -27,6 +27,7 @@ vi.mock("@/src/lib/db/client", () => ({
     researchSection: { findMany: async () => [] },
   },
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/server/guards/require-api-user", () => ({
   requireApiUser: async () => ({ ok: true, appUser: { id: "owner", timeZone: "UTC" }, finalizeResponse: (response: Response) => response }),
 }));
@@ -128,7 +129,7 @@ async function expectFree(events: Record<string, unknown>[], geminiCalls: number
   expect(await entry()).toMatchObject({ status: "SETTLED", actualCredits: 0, geminiCalls });
   expect(events.at(-1)).toMatchObject({
     type: "usage",
-    usage: { usedCredits: 40, remainingCredits: 960, geminiRequests: 3 + geminiCalls, breakdown: [{ feature: "SUMMARY", credits: 40 }] },
+    usage: { usedCredits: 40, remainingCredits: 960, breakdown: [{ feature: "SUMMARY", credits: 40 }] },
   });
 }
 
@@ -160,6 +161,39 @@ describe("a Gemini request that gives no text", () => {
     });
     await expectFree(await eventsOf(await ask()), 1);
   });
+});
+
+it("shows and saves a project chat reply with the model Google says answered", async () => {
+  mocks.preferred.value = "GEMINI";
+  vi.mocked(fetch).mockImplementation(async () => new Response([
+    { candidates: [{ content: { parts: [{ text: "Sleep fell [S1.1]." }] } }] },
+    { candidates: [{ finishReason: "STOP" }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 }, modelVersion: "gemini-3.9-flash" },
+  ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
+  const events = await eventsOf(await ask());
+
+  // Named only after the text, so the label is corrected, and nothing else is.
+  const [first, second, ...more] = events.filter(({ type }) => type === "meta");
+  expect(second).toEqual({ ...first, model: "gemini-3.9-flash" });
+  expect(more).toEqual([]);
+  expect(mocks.createMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    data: expect.objectContaining({ provider: "GEMINI", model: "gemini-3.9-flash" }),
+  }));
+  expect(await entry()).toMatchObject({ model: "gemini-3.9-flash" });
+});
+
+it("saves an interrupted project chat reply with the model that answered, even when it is named last", async () => {
+  mocks.preferred.value = "GEMINI";
+  vi.mocked(fetch).mockImplementation(async () => new Response([
+    { candidates: [{ content: { parts: [{ text: "Sleep fell [S1.1]. Attention" }] } }] },
+    { candidates: [{ finishReason: "MAX_TOKENS" }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 }, modelVersion: "gemini-3.9-flash" },
+  ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
+  const events = await eventsOf(await ask());
+
+  expect(events.map(({ type }) => type)).toContain("interrupted");
+  expect(events.filter(({ type }) => type === "meta").at(-1)).toMatchObject({ model: "gemini-3.9-flash" });
+  expect(mocks.createMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    data: expect.objectContaining({ provider: "GEMINI", model: "gemini-3.9-flash" }),
+  }));
 });
 
 describe.each(providers)("a %s project chat turn", (provider, credits, geminiCalls) => {

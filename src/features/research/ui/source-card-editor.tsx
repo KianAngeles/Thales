@@ -6,6 +6,7 @@ import {
   generateSourceCardFromPdfAction,
   updateSourceCardAction,
   type EditCardFormState,
+  type SourceCardFormState,
 } from "@/src/features/research/actions/source-cards";
 import { findingPage, type FindingPageSource } from "@/src/features/research/domain/finding-page";
 import {
@@ -57,7 +58,7 @@ export function SourceCardPanel({
   blocker: string | null;
   /** The extraction failed, so Gemini reading the PDF is the only route left. */
   canReadPdfDirectly: boolean;
-  /** The most one card can cost, however it is made. */
+  /** The most a card read from the paper's text can cost. */
   cardCredits: number;
   /** Whether "Re-read for page links" is offered. */
   offersReread?: boolean;
@@ -68,7 +69,10 @@ export function SourceCardPanel({
 }) {
   const reading = usePricedAction(generateSourceCardAction, { card: cardCredits }, "card");
   const { formAction: generate, pending: generating } = reading;
-  const direct = usePricedAction(generateSourceCardFromPdfAction, { card: cardCredits }, "card");
+  // Its price depends on the PDF's pages, and comes with the question it asks first.
+  const direct = usePricedAction<"card", SourceCardFormState, number | null>(
+    generateSourceCardFromPdfAction, { card: null }, "card",
+  );
   const { state: directState, formAction: generateDirect, pending: generatingDirect } = direct;
   const { usage } = useUsage();
   const [editState, saveEdit, saving] = useActionState<
@@ -214,7 +218,7 @@ export function SourceCardPanel({
               size="sm"
               disabled={generatingDirect}
             >
-              {generatingDirect ? "Reading the PDF..." : "Let Gemini read the PDF"}
+              {generatingDirect ? "Reading the PDF..." : "Let Google AI read the PDF"}
             </Button>
           </form>
         ) : null}
@@ -223,7 +227,7 @@ export function SourceCardPanel({
       <Dialog
         open={confirming}
         onClose={() => setConfirmDismissed(true)}
-        title="Spend a Gemini request?"
+        title="Spend a Google AI request?"
       >
         <p className="text-ui leading-7 text-muted">{directState.message}</p>
 
@@ -235,7 +239,7 @@ export function SourceCardPanel({
           <input type="hidden" name="sourceId" value={sourceId} />
           <input type="hidden" name="cardVersion" value={cardVersion} />
           <input type="hidden" name="confirmed" value="true" />
-          <input type="hidden" name="quotedCredits" value={direct.price} />
+          <input type="hidden" name="quotedCredits" value={direct.price ?? ""} />
           <Button
             type="button"
             variant="secondary"
@@ -245,7 +249,7 @@ export function SourceCardPanel({
           </Button>
           <PricedSubmitButton
             form={direct}
-            label="Read it with Gemini"
+            label="Read it with Google AI"
             pendingLabel="Reading the PDF..."
             size="md"
             creditsLeft={usage?.remainingCredits}

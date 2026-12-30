@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
     "cleanup:orphan-documents": "node --env-file-if-exists=.env scripts/cleanup-orphan-documents.mjs",
+    "save:page-counts": "node --env-file-if-exists=.env scripts/save-page-counts.mjs",
     "flags:report": "node --env-file-if-exists=.env scripts/flags-report.mjs"
   },
   "dependencies": {

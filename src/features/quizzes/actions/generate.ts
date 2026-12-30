@@ -7,6 +7,7 @@ import {
   UsageFeature,
 } from "@prisma/client";
 import { redirect } from "next/navigation";
+import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { prisma } from "@/src/lib/db/client";
 import { recordProgressEvent } from "@/src/server/progress";
 import { requireOnboardedAppUser } from "@/src/server/auth/session";
@@ -66,6 +67,7 @@ export async function generateQuizAction(
   _prevState: QuizGenerationFormState,
   formData: FormData,
 ): Promise<QuizGenerationFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const documentId = String(formData.get("documentId") ?? "").trim();
 
@@ -129,11 +131,12 @@ export async function generateQuizAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.QUIZ,
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
+        needsGemini: needsGemini(source),
       },
       () =>
         generateAndSaveDocumentQuiz({
@@ -405,6 +408,7 @@ export async function generateCollectionQuizAction(
   _prevState: QuizGenerationFormState,
   formData: FormData,
 ): Promise<QuizGenerationFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const collectionId = String(formData.get("collectionId") ?? "").trim();
 
@@ -449,9 +453,9 @@ export async function generateCollectionQuizAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.COLLECTION_QUIZ,
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

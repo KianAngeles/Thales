@@ -69,6 +69,7 @@ export async function runQuestionCoachAction(
   _prevState: QuestionCoachFormState,
   formData: FormData,
 ): Promise<QuestionCoachFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
   const parsedTopic = topicSchema.safeParse(String(formData.get("topic") ?? ""));
@@ -127,12 +128,12 @@ export async function runQuestionCoachAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.RESEARCH_WRITING,
         // Priced from the prompt the run sends (#101). ADVICE level means only
         // project metadata is in context, but the rules around it are already
         // longer than the flat scaffolding `documents: []` used to assume.
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },
@@ -145,7 +146,7 @@ export async function runQuestionCoachAction(
         run = { ...answer, wasBackup: isBackupAi(answer.provider, preferred) };
 
         // Kept so a reload does not spend another generation getting it back:
-        // one run is one of the eighteen daily Gemini requests risk 1 in §12
+        // one run is one of the day's Gemini requests, which risk 1 in §12
         // warns about. The topic goes in with it, which is what lets the panel
         // later say these were proposals for a topic that has since changed.
         //

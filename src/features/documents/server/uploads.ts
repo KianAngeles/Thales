@@ -32,7 +32,8 @@ import { prisma } from "@/src/lib/db/client";
 import { toMessage } from "@/src/lib/errors";
 import { createLogger } from "@/src/lib/logger";
 import { createSupabaseAdminClient } from "@/src/lib/supabase/admin";
-import { extractPdfMarkdown } from "@/src/lib/pdf/extraction";
+import { countPdfPages, extractPdfMarkdown } from "@/src/lib/pdf/extraction";
+import { toPageCount } from "@/src/lib/pdf/page-count";
 import {
   buildDocumentStoragePath,
   computeFileHash,
@@ -103,6 +104,7 @@ async function findReusableDocument(input: {
       title: true,
       origin: true,
       collectionId: true,
+      pageCount: true,
     },
   });
 
@@ -134,6 +136,26 @@ async function findReusableDocument(input: {
   }
 
   return existing;
+}
+
+/**
+ * Counts the pages of a document saved before they were counted. Raw SQL, so
+ * `updatedAt` stays: a price is no reason to move it to the top of the Library.
+ */
+async function fillPageCount(documentId: string, bytes: Uint8Array) {
+  const pageCount = await countPdfPages(bytes);
+
+  if (pageCount === null) {
+    return;
+  }
+
+  await prisma.$executeRaw`
+    UPDATE "Document" SET "pageCount" = ${pageCount}
+    WHERE "id" = ${documentId} AND "pageCount" IS NULL`
+    .catch((error: unknown) => {
+      // The document is the student's either way; its price stays a guess.
+      log.warn(`could not save a page count: ${toMessage(error)}`);
+    });
 }
 
 type PdfDetails = {
@@ -323,6 +345,11 @@ async function savePdf(
 
   if (reusable) {
     await discard();
+
+    if (reusable.pageCount === null) {
+      await fillPageCount(reusable.id, bytes);
+    }
+
     return succeed(reusable, { reused: true });
   }
 
@@ -429,6 +456,7 @@ async function savePdf(
           extractionStatus: extraction.status,
           extractionCharCount: extraction.charCount,
           extractedAt: new Date(),
+          pageCount: toPageCount(extraction.pageCount),
           storageBucket: documentStorageBucket,
           storagePath,
           originalFileName: fileName,

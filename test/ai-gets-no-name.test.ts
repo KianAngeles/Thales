@@ -27,6 +27,10 @@ const mocks = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   /** Runs `work` as the metered run on this line. */
   during: null as null | (<T>(work: () => T) => T),
+  /** Later work of the same run, begun outside it. */
+  sameRun: null as null | (() => <T>(work: () => T) => T),
+  /** Notes who asked, for a request that is only sent after a wait. */
+  asked: null as null | (<T>(work: () => T) => T),
 }));
 
 vi.mock("@/src/lib/config/env", () => ({
@@ -35,6 +39,7 @@ vi.mock("@/src/lib/config/env", () => ({
     get databaseUrl() { return mocks.databaseUrl; },
     supabaseStorageBucket: "documents", supabaseServiceRoleKey: "service", rateLimitHmacKey: "x".repeat(32),
     geminiApiKey: "gemini", groqApiKey: "groq", openrouterApiKey: "openrouter", openrouterChatModel: "some/model",
+    geminiDailyRequests: 1_000, geminiStudentRequests: 1_000, geminiScannedReserve: 4,
   },
 }));
 vi.mock("@/src/lib/config/public-env", () => ({
@@ -58,13 +63,18 @@ vi.mock("@/src/features/usage/server/meter", async (original) => {
   const meter = await original<typeof import("@/src/features/usage/server/meter")>();
   return {
     ...meter,
-    runMetered: (input: never, work: () => Promise<unknown>) => meter.runMetered(input, mocks.during!(() => AsyncLocalStorage.bind(work))),
+    runMetered: (input: never, work: () => Promise<unknown>) => mocks.during!(() => meter.runMetered(input, work)),
     beginMeteredTurn: (input: never) => mocks.during!(async () => {
-      const inRun = AsyncLocalStorage.snapshot();
+      const inRun = mocks.sameRun!();
       const turn = await meter.beginMeteredTurn(input);
-      return { ...turn, run: (work: () => Promise<unknown>) => turn.run(() => inRun(work)) };
+      return { ...turn, run: (work: () => Promise<unknown>) => inRun(() => turn.run(work)) };
     }),
   };
+});
+// Counted in the database before it is sent, and a wait drops callers from the stack.
+vi.mock("@/src/lib/ai/gemini/request", async (original) => {
+  const { sendToGemini } = await original<typeof import("@/src/lib/ai/gemini/request")>();
+  return { sendToGemini: (input: never) => mocks.asked!(() => sendToGemini(input)) };
 });
 
 const root = process.cwd().replaceAll("\\", "/");
@@ -79,7 +89,13 @@ function linesHere() {
 }
 
 const runs = new AsyncLocalStorage<string>();
+const askers = new AsyncLocalStorage<string[]>();
+mocks.asked = (work) => askers.run(linesHere(), work);
 mocks.during = (work) => runs.run(linesHere()[0]!, work);
+mocks.sameRun = () => {
+  const run = runs.getStore()!;
+  return (work) => runs.run(run, work);
+};
 
 type Sent = { ai: Ai; text: string; body: string; run: string | undefined; lines: string[] };
 let sent: Sent[];
@@ -108,7 +124,7 @@ async function fakeFetch(input: string | URL | Request, init?: RequestInit) {
   const request = new Request(input, init);
   const url = new URL(request.url);
   const ai = AIS.find((name) => AI_HOSTS[name] === url.hostname);
-  const callers = linesHere();
+  const callers = [...linesHere(), ...(askers.getStore() ?? [])];
   if (ai) {
     const body = await request.text();
     const headers = [...request.headers].map(([name, value]) => `${name}: ${value}`).join("\n");
@@ -254,7 +270,10 @@ const features: Record<string, () => Promise<unknown>> = {
   "asking again": () => post("research", { ...again, intent: "ask-again" }),
   "asking again using all": () => post("research", { ...again, intent: "ask-all" }),
   "a summary": async () => act((await import("@/src/features/documents/actions/summaries")).generateSummaryAction, { documentId: "notes" }),
-  "regenerating everything": async () => act((await import("@/src/features/documents/actions/regenerate")).regenerateAllAction, { documentId: "notes" }),
+  "regenerating everything": async () => {
+    const { regeneratePartAction } = await import("@/src/features/documents/actions/regenerate");
+    for (const part of ["summary", "flashcards", "quiz"] as const) await regeneratePartAction({ documentId: "notes", part, quotedCredits: Number(PRICE) });
+  },
   "flashcards": async () => act((await import("@/src/features/flashcards/actions/flashcards")).generateFlashcardsAction, { documentId: "paper", count: "10" }),
   "cards on missed questions": async () => act((await import("@/src/features/flashcards/actions/remediation")).generateRemediationFlashcardsAction, { attemptId: "attempt" }),
   "a quiz": async () => act((await import("@/src/features/quizzes/actions/generate")).generateQuizAction, { documentId: "notes", count: "10" }),
@@ -309,13 +328,13 @@ const appFiles = ["src", "app"].flatMap((folder) => (readdirSync(folder, { recur
   .map((name) => `${folder}/${name.replaceAll("\\", "/")}`).filter((name) => /\.tsx?$/.test(name)));
 const parse = (path: string) => ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 
-/** The functions that send a request to an AI. */
+/** The functions that send a request to an AI, and the ones that send theirs to Gemini through the one that does. */
 function senders() {
   const names = new Set<string>();
   for (const path of appFiles.filter((name) => name.startsWith("src/lib/ai/"))) {
     (function visit(node: ts.Node, inside?: string) {
       const here = ts.isFunctionDeclaration(node) ? node.name?.text : inside;
-      if (ts.isCallExpression(node) && node.expression.getText() === "fetch") names.add(here ?? `${path}, outside a function`);
+      if (ts.isCallExpression(node) && ["fetch", "sendToGemini"].includes(node.expression.getText())) names.add(here ?? `${path}, outside a function`);
       ts.forEachChild(node, (child) => visit(child, here));
     })(parse(path));
   }

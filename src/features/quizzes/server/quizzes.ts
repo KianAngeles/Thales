@@ -93,9 +93,8 @@ export const listQuizSetPageForCurrentUser = cache(async (
   }
 
   const sets = await prisma.quizSet.findMany({
-    where: {
-      userId: appUser.id,
-    },
+    // Asked for one, the page gets only that one: the rest would be sent unseen.
+    where: { userId: appUser.id, ...(requestedSetId ? { id: requestedSetId } : {}) },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: QUIZ_LIBRARY_PAGE_SIZE + 1,
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -103,18 +102,7 @@ export const listQuizSetPageForCurrentUser = cache(async (
   });
 
   const hasMore = sets.length > QUIZ_LIBRARY_PAGE_SIZE;
-  let items = sets.slice(0, QUIZ_LIBRARY_PAGE_SIZE);
-
-  if (requestedSetId && !items.some((set) => set.id === requestedSetId)) {
-    const requested = await prisma.quizSet.findFirst({
-      where: { id: requestedSetId, userId: appUser.id },
-      select: quizSetDetailSelect,
-    });
-
-    if (requested) {
-      items = [requested, ...items];
-    }
-  }
+  const items = sets.slice(0, QUIZ_LIBRARY_PAGE_SIZE);
 
   return { items, nextCursor: hasMore ? items.at(-1)?.id ?? null : null };
 });

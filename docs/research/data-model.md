@@ -266,7 +266,7 @@ default, because there is no such thing as a partial coach run to fall back to.
 
 **Why the coach output is stored at all.** It is working state, not an output
 of the phase — the saved question is that. It persists because a run spends one
-of the eighteen daily requests on the Gemini free tier (§12, risk 1 in
+of the day's requests on the Gemini free tier (§12, risk 1 in
 [`roadmap.md`](./roadmap.md)), so a reload that lost the candidates would cost
 the student a real generation to get them back. Three rules stop a stored
 proposal being mistaken for a current one: it renders with `coachGeneratedAt`

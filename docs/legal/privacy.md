@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 25 December 2026
+Last updated 27 December 2026
 
 **In short**
 
@@ -33,7 +33,7 @@ Thales uses cookies to keep you signed in and remember how it looks. Your browse
 | Who | What they get |
 | --- | --- |
 | Google (Gemini) | What the AI needs to answer: your question, recent messages, your research work, and text or whole PDFs from your documents. The small chat window also sends your document titles, what you made from them and your last quiz scores. |
-| Groq | The same, but as text only, when it reads papers, names a new chat, when you choose it, or when Gemini can't answer |
+| Groq | The same, but as text only, when it reads papers, when you choose it, or when Gemini can't answer |
 | Supabase | Stores your account, files and work |
 | Vercel | Runs the website |
 | Google sign-in | Knows that you signed in to Thales |

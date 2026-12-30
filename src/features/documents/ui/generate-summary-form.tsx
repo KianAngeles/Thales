@@ -1,6 +1,8 @@
 "use client";
 
+import { useId } from "react";
 import { generateSummaryAction } from "@/src/features/documents/actions/summaries";
+import { RegeneratingNote, useRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
 import {
   FormMessage,
   PricedSubmitButton,
@@ -22,6 +24,8 @@ export function GenerateSummaryForm({
 }: GenerateSummaryFormProps) {
   const form = usePricedAction(generateSummaryAction, { summary: price }, "summary");
   const { usage } = useUsage();
+  const waitNoteId = useId();
+  const regenerating = useRegenerating();
 
   return (
     <form action={form.formAction} className="min-w-0 space-y-4">
@@ -37,7 +41,10 @@ export function GenerateSummaryForm({
         variant={hasSummary ? "secondary" : "primary"}
         size={hasSummary ? "sm" : "lg"}
         creditsLeft={usage?.remainingCredits}
+        disabled={regenerating}
+        describedBy={regenerating ? waitNoteId : undefined}
       />
+      <RegeneratingNote id={waitNoteId} />
     </form>
   );
 }

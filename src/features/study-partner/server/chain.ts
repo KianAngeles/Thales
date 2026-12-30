@@ -11,7 +11,6 @@ import {
 import { groundingFor, tooLargeFor } from "@/src/lib/ai/grounding/provider-fit";
 import {
   geminiChatModel,
-  generateGeminiText,
   isGeminiConfigured,
 } from "@/src/lib/ai/gemini/client";
 import { streamGeminiStudyPartnerReply } from "@/src/lib/ai/gemini/chat";
@@ -29,7 +28,7 @@ import {
   providerChainError,
   type ProviderFailure,
 } from "@/src/lib/ai/provider-errors";
-import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type {
   GroundingLevel,
@@ -93,6 +92,10 @@ export type StudyPartnerChainInput<T extends SmallerTurn = SmallerTurn> = {
 
 export type StudyPartnerChainEvent<T extends SmallerTurn = SmallerTurn> =
   | {
+      /**
+       * Before the first text. Sent again, with only `model` changed, if the
+       * AI names the model that is answering after its text has started.
+       */
       type: "meta";
       provider: AiProvider;
       model: string;
@@ -166,7 +169,7 @@ function buildGeminiDocumentInput(document: StudyPartnerDocumentContext) {
   };
 }
 
-async function* runGeminiAttempt(input: StudyPartnerChainInput) {
+async function* runGeminiAttempt(input: StudyPartnerChainInput, onModel: (model: string) => void) {
   yield* streamGeminiStudyPartnerReply({
     message: input.message,
     history: input.history,
@@ -175,7 +178,7 @@ async function* runGeminiAttempt(input: StudyPartnerChainInput) {
     attachedDocument: input.document
       ? buildGeminiDocumentInput(input.document)
       : undefined,
-  }, { checkCompletion: input.checkCompletion });
+  }, { checkCompletion: input.checkCompletion, onModel });
 }
 
 async function* runFallbackAttempt(
@@ -262,6 +265,7 @@ async function* refuse(error: Error): AsyncGenerator<string, void, void> {
 type Attempt<T> = {
   provider: AiProvider;
   label: string;
+  /** The one asked for, until Gemini's answer names the one that gave it. */
   model: string;
   degradedGrounding: boolean;
   requiresFallbackGrounding: boolean;
@@ -278,15 +282,16 @@ async function buildAttempts<T extends SmallerTurn>(
   const attempts: Attempt<T>[] = [];
 
   if (isGeminiConfigured()) {
-    attempts.push({
+    const gemini: Attempt<T> = {
       provider: AiProvider.GEMINI,
       label: "Gemini",
       model: geminiChatModel,
       // Gemini reads the PDF itself unless the file could not be fetched.
       degradedGrounding: Boolean(input.document?.hasPdfSource && !input.document.file),
       requiresFallbackGrounding: false,
-      run: () => runGeminiAttempt(input),
-    });
+      run: () => runGeminiAttempt(input, (model) => { gemini.model = model; }),
+    };
+    attempts.push(gemini);
   }
 
   for (const provider of [getGroqProvider(), getOpenRouterProvider()]) {
@@ -352,6 +357,14 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
 
     const iterator = attempt.run()[Symbol.asyncIterator]();
     let yieldedAny = false;
+    let announced = attempt.model;
+    const meta = (): StudyPartnerChainEvent<T> => ({
+      type: "meta",
+      provider: attempt.provider,
+      model: attempt.model,
+      degradedGrounding: attempt.degradedGrounding,
+      ...(attempt.sent ? { sent: attempt.sent } : {}),
+    });
 
     try {
       // Pull until real text arrives so `meta` is never emitted for an
@@ -374,19 +387,19 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
         throw new Error(`${attempt.label} returned an empty reply.`);
       }
 
-      yield {
-        type: "meta",
-        provider: attempt.provider,
-        model: attempt.model,
-        degradedGrounding: attempt.degradedGrounding,
-        ...(attempt.sent ? { sent: attempt.sent } : {}),
-      };
+      announced = attempt.model;
+      yield meta();
 
       yieldedAny = true;
       yield { type: "chunk", text: firstText };
 
       while (true) {
         const next = await iterator.next();
+
+        if (attempt.model !== announced) {
+          announced = attempt.model;
+          yield meta();
+        }
 
         if (next.done) {
           break;
@@ -400,10 +413,17 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
       return;
     } catch (error) {
       if (yieldedAny) {
+        // The last chunk can name the model and end the reply in an error.
+        if (attempt.model !== announced) {
+          yield meta();
+        }
+
         // Text is already on the user's screen; switching providers now
         // would splice two different answers together.
         throw error;
       }
+
+      if (isOutOfTime(error)) throw error;
 
       // Logged as it happens, not only on total failure: a provider that
       // quietly drops out is why a reply carries a backup-model badge.
@@ -416,109 +436,6 @@ export async function* streamStudyPartnerReply<T extends SmallerTurn>(
   logProviderFailures("study-partner", failures);
 
   throw providerChainError(failures);
-}
-
-const maxTitleChars = 48;
-const titlePromptReplyChars = 700;
-
-function buildTitlePrompt(message: string, reply: string) {
-  return [
-    "Write a short title for this conversation, the kind that appears in a chat app's sidebar.",
-    "",
-    "Rules:",
-    // The sidebar ellipsizes past 30 characters, so titles are steered to
-    // fit rather than being cut off.
-    "- 2 to 5 words, and under 30 characters whenever the topic allows.",
-    "- Name the topic, not the interaction. Never start with words like \"User\", \"Question\", or \"Request\".",
-    "- No surrounding quotes, no trailing punctuation, no Markdown.",
-    "- Write it in the same language the conversation uses.",
-    "- Reply with the title alone and nothing else.",
-    "",
-    `First message:\n${message.trim().slice(0, 700)}`,
-    "",
-    `Reply given:\n${reply.trim().slice(0, titlePromptReplyChars)}`,
-  ].join("\n");
-}
-
-function sanitizeTitle(raw: string) {
-  const firstLine = raw
-    .split("\n")
-    .map((line) => line.trim())
-    .find(Boolean);
-
-  if (!firstLine) {
-    return "";
-  }
-
-  const cleaned = firstLine
-    .replace(/^#+\s*/, "")
-    .replace(/^(title|chat title)\s*[:\-–]\s*/i, "")
-    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
-    .replace(/\*\*/g, "")
-    .replace(/\s+/g, " ")
-    .replace(/[.。]+$/, "")
-    .trim();
-
-  return cleaned.length > maxTitleChars
-    ? `${cleaned.slice(0, maxTitleChars).trimEnd()}...`
-    : cleaned;
-}
-
-/**
- * Names a conversation from its opening exchange, the way ChatGPT does.
- *
- * Deliberately the reverse of the reply chain: Gemini's free tier allows
- * only ~20 requests a day, and naming a chat is a trivial task any small
- * model handles well, so that quota is saved for replies — where Gemini's
- * ability to read the PDF itself is the thing nothing else can replace.
- *
- * Returns null if every provider is unavailable; naming must never be able
- * to fail a message send.
- *
- * `preferredProvider` deliberately does not reach here. The setting is about
- * which model answers the student, and a chat title is not an answer — routing
- * it through Gemini because that is the preference would spend the quota this
- * ordering exists to protect.
- */
-export async function generateChatTitle(input: { message: string; reply: string }) {
-  const prompt = buildTitlePrompt(input.message, input.reply);
-
-  for (const provider of [getGroqProvider(), getOpenRouterProvider()]) {
-    if (!provider) {
-      continue;
-    }
-
-    try {
-      const title = sanitizeTitle(
-        await completeChat(provider, [{ role: "user", content: prompt }], {
-          temperature: 0.3,
-          maxTokens: 64,
-        }),
-      );
-
-      if (title) {
-        return title;
-      }
-    } catch (error) {
-      console.warn(
-        `[study-partner] ${provider.label} could not name the chat: ${toMessage(error)}`,
-      );
-    }
-  }
-
-  if (isGeminiConfigured() && !geminiLimit()) {
-    try {
-      const title = sanitizeTitle(await generateGeminiText(prompt));
-
-      if (title) {
-        return title;
-      }
-    } catch (error) {
-      console.warn(`[study-partner] Gemini could not name the chat: ${toMessage(error)}`);
-    }
-  }
-
-  return null;
 }
 
 export async function generateStudyPartnerReply(input: StudyPartnerChainInput) {

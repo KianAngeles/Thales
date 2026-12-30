@@ -146,7 +146,9 @@ export async function annotateResearchCards(
               access: match.source.access,
             }
           : null;
-        return { ...row, projectMatch };
+        // The abstract is most of the card, and only the access label needs it: as
+        // a yes or no. Adding a paper reads the text from the saved card.
+        return { ...row, abstract: null, hasAbstract: Boolean(row.abstract), projectMatch };
       }),
     };
   });

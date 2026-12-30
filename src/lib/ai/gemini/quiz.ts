@@ -2,7 +2,8 @@ import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
 import { COLLECTION_RULES } from "@/src/lib/ai/grounding/collection-notes";
-import { geminiRequestError } from "@/src/lib/ai/provider-errors";
+import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
+import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import { MIN_STUDY_SET_ITEMS } from "@/src/features/documents/domain/study-set-size";
 import {
   buildQuizRequestRules,
@@ -69,87 +70,80 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
     );
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiQuizModel}:generateContent?key=${geminiApiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: buildQuizPrompt(input),
-              },
-              ...(input.file
-                ? [
-                    {
-                      inlineData: {
-                        mimeType: input.file.mimeType,
-                        data: input.file.dataBase64,
-                      },
+  const response = await sendToGemini({
+    model: geminiQuizModel,
+    timeoutMs: 90_000,
+    failure: "Gemini failed to generate a quiz.",
+    body: {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: buildQuizPrompt(input),
+            },
+            ...(input.file
+              ? [
+                  {
+                    inlineData: {
+                      mimeType: input.file.mimeType,
+                      data: input.file.dataBase64,
                     },
-                  ]
-                : []),
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.4,
-          // Thinking would be billed as output and eats into the time limit.
-          thinkingConfig: {
-            thinkingBudget: 0,
-          },
-          responseMimeType: "application/json",
-          responseJsonSchema: {
-            type: "object",
-            properties: {
-              questions: {
-                type: "array",
-                minItems: MIN_STUDY_SET_ITEMS,
-                maxItems: input.preferences?.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
-                items: {
-                  type: "object",
-                  properties: {
-                    prompt: {
-                      type: "string",
-                    },
-                    choices: {
-                      type: "array",
-                      minItems: 4,
-                      maxItems: 4,
-                      items: {
-                        type: "string",
-                      },
-                    },
-                    correctChoice: {
-                      type: "integer",
-                      minimum: 0,
-                      maximum: 3,
-                    },
-                    explanation: {
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+      generationConfig: geminiGenerationConfig(geminiQuizModel, {
+        temperature: 0.4,
+        // Thinking would be billed as output and eats into the time limit.
+        thinkingBudget: 0,
+        responseMimeType: "application/json",
+        responseJsonSchema: {
+          type: "object",
+          properties: {
+            questions: {
+              type: "array",
+              minItems: MIN_STUDY_SET_ITEMS,
+              maxItems: input.preferences?.questionCount ?? DEFAULT_CHAT_QUIZ_QUESTIONS,
+              items: {
+                type: "object",
+                properties: {
+                  prompt: {
+                    type: "string",
+                  },
+                  choices: {
+                    type: "array",
+                    minItems: 4,
+                    maxItems: 4,
+                    items: {
                       type: "string",
                     },
                   },
-                  required: [
-                    "prompt",
-                    "choices",
-                    "correctChoice",
-                    "explanation",
-                  ],
+                  correctChoice: {
+                    type: "integer",
+                    minimum: 0,
+                    maximum: 3,
+                  },
+                  explanation: {
+                    type: "string",
+                  },
                 },
+                required: [
+                  "prompt",
+                  "choices",
+                  "correctChoice",
+                  "explanation",
+                ],
               },
             },
-            required: ["questions"],
           },
+          required: ["questions"],
         },
       }),
-      signal: AbortSignal.timeout(90_000),
     },
-  );
+  });
 
   const payload = (await response.json()) as {
     candidates?: Array<{
@@ -160,19 +154,17 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: { message?: string; details?: unknown };
+    modelVersion?: unknown;
   };
-
-  if (!response.ok) {
-    throw geminiRequestError(response, payload.error, "Gemini failed to generate a quiz.");
-  }
 
   const text = payload.candidates?.[0]?.content?.parts
     ?.map((part) => part.text ?? "")
     .join("")
     .trim();
 
-  reportGeminiUsage(geminiQuizModel, payload.usageMetadata, {
+  const model = readAnsweredModel(payload.modelVersion) ?? geminiQuizModel;
+
+  reportGeminiUsage(model, payload.usageMetadata, {
     inputChars: buildQuizPrompt(input).length,
     outputChars: text?.length ?? 0,
   });
@@ -219,6 +211,6 @@ export async function generateGeminiQuiz(input: GenerateGeminiQuizInput) {
 
   return {
     questions,
-    model: geminiQuizModel,
+    model,
   };
 }

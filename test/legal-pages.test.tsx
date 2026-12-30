@@ -33,6 +33,7 @@ import TermsPage, { metadata as termsMetadata } from "@/app/(legal)/terms/page";
 import { proxy } from "@/proxy";
 import { AuthFormShell } from "@/src/features/auth/ui/auth-form-shell";
 import { LandingPage } from "@/src/features/landing/ui/landing-page";
+import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
 import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-privacy";
 import { ToastProvider } from "@/src/ui/toast-context";
 
@@ -147,6 +148,19 @@ describe("the links in the text", () => {
       ["Privacy page", "/privacy"],
       ["thales@kianangeles.dev", "mailto:thales@kianangeles.dev"],
     ]);
+  });
+});
+
+describe("what the Privacy page says about Groq", () => {
+  it("no longer says that it names chats, and carries the new date", async () => {
+    const page = inLayout(await PrivacyPage());
+    const row = [...page.querySelectorAll("main tr")].find((entry) => words(entry.querySelector("td")) === "Groq")!;
+
+    expect(words(row.querySelectorAll("td")[1]!))
+      .toBe("The same, but as text only, when it reads papers, when you choose it, or when Gemini can't answer");
+    expect(words(page.querySelector("main"))).toContain("Last updated 27 December 2026");
+    // Groq only gets less than before, so nobody has to agree again.
+    expect(AGREEMENT_VERSION).toBe("2026-12-25");
   });
 });
 

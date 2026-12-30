@@ -19,6 +19,7 @@ import {
   streamStudyPartnerReply,
 } from "@/src/features/study-partner/server/chain";
 import { readPreferences } from "@/src/features/settings/server/read";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { parseQuotedCredits } from "@/src/features/documents/domain/study-set-size";
 import { prisma } from "@/src/lib/db/client";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
@@ -44,7 +45,7 @@ import { annotateSectionCards, pickSourcesForSectionCard } from "@/src/features/
 import { readOwnedProject } from "@/src/features/research/server/projects";
 import { buildResearchChatContext } from "@/src/features/research/server/research-chat";
 import { planResearchChat, RESEARCH_CHAT_GROUNDING, type ResearchChatPlan, type ResearchChatRequest } from "@/src/features/research/server/chat-request";
-import { aiNotSetUp, ProviderChainError } from "@/src/lib/ai/provider-errors";
+import { AI_BUSY, aiNotSetUp, ProviderChainError } from "@/src/lib/ai/provider-errors";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import type { UsageEstimate } from "@/src/features/usage/domain/credits";
@@ -54,6 +55,8 @@ import {
   beginMeteredTurn,
   isUsageLimitError,
 } from "@/src/features/usage/server/meter";
+
+export const maxDuration = 300;
 
 // The project chat: a sibling of the study-partner route, grounded on the
 // source pack instead of one document.
@@ -90,6 +93,11 @@ function noProviderResponse() {
 // Before anything is saved or metered, so the question goes back to the composer.
 function tooLargeResponse() {
   return NextResponse.json({ message: researchReplyTooLarge }, { status: 413 });
+}
+
+// Google's count couldn't be read, so whether its AI could take the request isn't known.
+function busyResponse() {
+  return NextResponse.json({ message: AI_BUSY }, { status: 503 });
 }
 
 function encodeLine(payload: Record<string, unknown>) {
@@ -171,6 +179,8 @@ async function hasRealQuestion(sessionId: string, replyId: string) {
 }
 
 type ReplyInput = {
+  /** When the request began. */
+  startedAt: number;
   appUser: { id: string; timeZone: string | null };
   finalizeResponse: (response: NextResponse) => NextResponse;
   projectId: string;
@@ -212,8 +222,10 @@ async function runMeteredReply(input: ReplyInput) {
   const meterInput = {
     userId: appUser.id,
     timeZone: appUser.timeZone,
+    startedAt: input.startedAt,
     feature: UsageFeature.CHAT,
     estimate,
+    storeChargedCredits: true,
     // Project chats read source cards, never a PDF file.
     needsGemini: needsGemini(),
   };
@@ -223,10 +235,7 @@ async function runMeteredReply(input: ReplyInput) {
     // Before the stream opens, and that ordering is the whole point: a 429
     // has to be a status code the client can read, not an error object
     // arriving inside a response it already committed to rendering.
-    turn = await (askAgain
-      // The student confirmed "up to N credits"; an ask-again turn never costs more.
-      ? beginMeteredTurn({ ...meterInput, capChargeAtHold: true, storeChargedCredits: true })
-      : beginMeteredTurn(meterInput));
+    turn = await beginMeteredTurn(meterInput);
   } catch (error) {
     if (isUsageLimitError(error)) {
       return finalizeResponse(
@@ -235,6 +244,10 @@ async function runMeteredReply(input: ReplyInput) {
           { status: 429 },
         ),
       );
+    }
+
+    if (isOutOfTime(error)) {
+      return finalizeResponse(NextResponse.json({ message: error.message }, { status: 503 }));
     }
 
     throw error;
@@ -347,6 +360,11 @@ async function runMeteredReply(input: ReplyInput) {
             failure = error.tooLarge
               ? researchReplyTooLarge
               : error.message.replace("Nothing was saved.", "Your question is saved.");
+          } else if (isUsageLimitError(error) || isOutOfTime(error)) {
+            // Google's requests ran out after the turn began, and only its AI could
+            // answer. Or the job's time is up. Shown only when no text is kept,
+            // which is free.
+            failure = error.message;
           }
         }
 
@@ -417,6 +435,7 @@ async function runMeteredReply(input: ReplyInput) {
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   const auth = await requireApiUser(request, { mode: "json" });
 
   if (!auth.ok) {
@@ -524,12 +543,13 @@ export async function POST(request: NextRequest) {
       return finalizeResponse(NextResponse.json({ message: "That reply could not be found." }, { status: 404 }));
     }
     if (prepared.status === "too-large") return finalizeResponse(tooLargeResponse());
+    if (prepared.status === "busy") return finalizeResponse(busyResponse());
     // Message only: a 409 carrying `quote` reads to the client as a new price.
     if (prepared.status === "nothing-more") {
       return finalizeResponse(NextResponse.json({ message: nothingMoreMessage(prepared.given, prepared.available) }, { status: 409 }));
     }
     return runMeteredReply({
-      appUser, finalizeResponse, projectId, scope,
+      startedAt, appUser, finalizeResponse, projectId, scope,
       plan: prepared.plan,
       modelMessage: prepared.message,
       userContent: prepared.userContent,
@@ -697,10 +717,10 @@ export async function POST(request: NextRequest) {
     historyFor: await buildResearchHistory(appUser.id, earlierMessages),
   });
   const { sent } = plan;
-  if (!sent) return finalizeResponse(tooLargeResponse());
+  if (!sent) return finalizeResponse(plan.countUnread ? busyResponse() : tooLargeResponse());
 
   return runMeteredReply({
-    appUser, finalizeResponse, projectId, scope, plan: { ...plan, sent },
+    startedAt, appUser, finalizeResponse, projectId, scope, plan: { ...plan, sent },
     modelMessage: message,
     userContent: message,
     estimate: estimateChatTurn({ message, history: sent.history, document: sent.document }),

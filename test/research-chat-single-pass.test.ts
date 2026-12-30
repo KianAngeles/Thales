@@ -46,7 +46,7 @@ vi.mock("@/src/features/usage/server/period", () => ({
   releaseReservation: mocks.release,
   readUsageSnapshot: async () => ({ remainingCredits: 900, allowanceCredits: 1000, resetsAt: new Date().toISOString() }),
 }));
-vi.mock("@/src/lib/ai/gemini/client", () => ({ isGeminiConfigured: () => false, geminiChatModel: "gemini-test", generateGeminiText: vi.fn() }));
+vi.mock("@/src/lib/ai/gemini/client", () => ({ isGeminiConfigured: () => false, geminiChatModel: "gemini-test" }));
 vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({
   ...(await importActual<typeof import("@/src/lib/ai/providers/index")>()),
   getGroqProvider: mocks.groq,
@@ -220,7 +220,7 @@ it("guard: Study Partner chat still rewrites the draft into house style", async 
   serve({ groq: answer(() => sse(text("**Rewritten**"), text("", "stop")), "Okay so a draft") });
   let reply = "";
   await runMetered({
-    userId: "owner", timeZone: "UTC", feature: "CHAT", estimate: { credits: 5, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
+    userId: "owner", timeZone: "UTC", startedAt: Date.now(), feature: "CHAT", estimate: { credits: 5, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
   }, async () => {
     for await (const event of streamStudyPartnerReply({ message: "What is sleep?", history: [] })) {
       if (event.type === "chunk") reply += event.text;

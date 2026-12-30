@@ -10,8 +10,9 @@ import {
   getOpenRouterProvider,
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
-import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
-import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
+import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
+import { geminiResearchAttempt } from "@/src/lib/ai/gemini/research-attempt";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import {
   aiNotSetUp,
@@ -541,21 +542,11 @@ function buildAttempts(): Attempt[] {
   const attempts: Attempt[] = [];
 
   if (isGeminiConfigured()) {
-    attempts.push({
-      provider: AiProvider.GEMINI,
-      label: "Gemini",
-      model: geminiResearchModel,
-      // No per-request ceiling worth enforcing: Gemini's context dwarfs any pack
-      // this feature can assemble. Its scarcity is requests per day.
-      maxRequestTokens: null,
-      run: (prompt) =>
-        generateGeminiResearchJson({
-          prompt,
-          schema: OUTLINE_SCHEMA,
-          temperature: 0.3,
-          maxOutputTokens: OUTLINE_MAX_OUTPUT_TOKENS,
-        }),
-    });
+    attempts.push(geminiResearchAttempt({
+      schema: OUTLINE_SCHEMA,
+      temperature: 0.3,
+      maxOutputTokens: OUTLINE_MAX_OUTPUT_TOKENS,
+    }));
   }
 
   for (const provider of [getGroqProvider(), getOpenRouterProvider()].filter(
@@ -886,6 +877,7 @@ export async function runOutlineBriefs(
       try {
         raw = await attempt.run(prompt);
       } catch (error) {
+        if (isOutOfTime(error)) throw error;
         failures.push({ label: attempt.label, error });
         continue;
       }

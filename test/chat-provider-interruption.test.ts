@@ -11,6 +11,8 @@ vi.mock("@/src/lib/ai/gemini/client", () => ({
 }));
 vi.mock("@/src/lib/config/env", () => ({ env: {} }));
 vi.mock("@/src/lib/config/public-env", () => ({ publicEnv: {} }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
+vi.mock("@/src/features/usage/server/gemini-limit", async () => (await import("./support/open-gemini")).openGeminiLimit);
 vi.mock("@/src/features/usage/server/meter", () => ({ recordProviderUsage: vi.fn() }));
 
 const provider: OpenAiCompatibleProvider = {

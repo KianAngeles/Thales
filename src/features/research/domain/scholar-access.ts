@@ -1,12 +1,15 @@
 import type { ScholarResult } from "./scholar";
 import { canStoreScholarPdf } from "./scholar-pdf";
 
+/** Told, not read from the text: the browser never gets an abstract. */
+type HasAbstract = { hasAbstract?: boolean };
+
 /** One wording for what a search result gives the student, shared by the Sources panel and chat cards. */
 export function scholarAccessLabel(
-  result: Pick<ScholarResult, "isOpenAccess" | "pdfUrl" | "pdfReuseLicense" | "abstract"> & Pick<Partial<ScholarResult>, "pdfLinks">,
+  result: Pick<ScholarResult, "isOpenAccess" | "pdfUrl" | "pdfReuseLicense"> & Pick<Partial<ScholarResult>, "pdfLinks"> & HasAbstract,
 ): string {
   if (result.pdfUrl || result.pdfLinks?.length) return "Full text available";
-  return result.abstract ? "Abstract only" : "Metadata only";
+  return result.hasAbstract ? "Abstract only" : "Metadata only";
 }
 
 /** A result whose PDF adding will try to save; many publishers refuse, so it is a try. */
@@ -23,7 +26,7 @@ export const LICENCE_NO_COPY_TEXT = "Added: abstract only. Its licence doesn't l
  * save a PDF only when its licence allows, and otherwise keep the abstract.
  */
 export function chatCardAccessLabel(
-  result: Pick<ScholarResult, "isOpenAccess" | "pdfUrl" | "pdfReuseLicense" | "pdfLinks" | "abstract">,
+  result: Pick<ScholarResult, "isOpenAccess" | "pdfUrl" | "pdfReuseLicense" | "pdfLinks"> & HasAbstract,
 ): string {
   if (canStoreScholarPdf(result)) return OPEN_PDF_LABEL;
   const label = scholarAccessLabel(result);
@@ -41,7 +44,7 @@ export function storedAccessLabel(access: "FULL_TEXT" | "ABSTRACT_ONLY" | "METAD
  * with readable text, or Europe PMC full text, is full text; anything else
  * kept only the abstract (or only the citation), whatever the search offered.
  */
-export function addedAccessLabel(result: Pick<ScholarResult, "abstract">, stored: { pdf?: string; noText?: boolean }): string {
+export function addedAccessLabel(result: HasAbstract, stored: { pdf?: string; noText?: boolean }): string {
   if ((stored.pdf === "saved" && !stored.noText) || stored.pdf === "text") return storedAccessLabel("FULL_TEXT");
-  return storedAccessLabel(result.abstract ? "ABSTRACT_ONLY" : "METADATA_ONLY");
+  return storedAccessLabel(result.hasAbstract ? "ABSTRACT_ONLY" : "METADATA_ONLY");
 }

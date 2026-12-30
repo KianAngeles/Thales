@@ -31,6 +31,7 @@ export const collectionSourceSelect = {
   storagePath: true,
   extractedText: true,
   extractionStatus: true,
+  pageCount: true,
   summary: {
     select: {
       content: true,
@@ -46,6 +47,7 @@ export type CollectionSourceDocument = {
   storagePath: string | null;
   extractedText: string | null;
   extractionStatus: DocumentExtractionStatus;
+  pageCount: number | null;
   summary: { content: string } | null;
 };
 

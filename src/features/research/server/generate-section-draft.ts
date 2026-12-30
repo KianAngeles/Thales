@@ -107,7 +107,8 @@ export async function gateMode(
  * Draft are written to the AI side of the section through the one writer.
  */
 export async function generateSectionDraft(
-  appUser: { id: string; timeZone: string | null },
+  /** `startedAt`: when the student's request began. The job's time counts from there. */
+  appUser: { id: string; timeZone: string | null; startedAt: number },
   input: {
     projectId: string;
     sectionId: string;
@@ -164,9 +165,9 @@ export async function generateSectionDraft(
     const meterInput = {
       userId: appUser.id,
       timeZone: appUser.timeZone,
+      startedAt: appUser.startedAt,
       feature: UsageFeature.RESEARCH_WRITING,
       estimate,
-      capChargeAtHold: true,
       waiveOnFailure: true,
       // Draft stores what it used instead: the usage panel takes what a capped
       // Draft went over off this feature (`adjustForAbsorbedCredits`).

@@ -1,7 +1,9 @@
 import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
-import { geminiRequestError } from "@/src/lib/ai/provider-errors";
+import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
+import { sendToGemini } from "@/src/lib/ai/gemini/request";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { groundingRule } from "@/src/lib/ai/grounding/level";
 import { NO_PAGE_NUMBERS_RULE } from "@/src/lib/ai/unchecked-pages";
@@ -14,10 +16,7 @@ import {
   type GeminiUsageMetadata,
 } from "@/src/lib/ai/gemini/client";
 
-// The Study Partner's replies, one-shot and streamed.
-//
-// The streaming variant is the one the app actually uses; the one-shot is kept
-// for the non-streaming fallback path.
+// The Study Partner's replies, streamed.
 
 
 type GenerateGeminiStudyPartnerReplyInput = {
@@ -98,90 +97,13 @@ function buildStudyPartnerPrompt(input: GenerateGeminiStudyPartnerReplyInput) {
   ].join("\n\n");
 }
 
-export async function generateGeminiStudyPartnerReply(
-  input: GenerateGeminiStudyPartnerReplyInput,
-) {
-  if (!geminiApiKey) {
-    throw new Error(
-      "Gemini is not configured. Add GEMINI_API_KEY before using study partner chat.",
-    );
-  }
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiChatModel}:generateContent?key=${geminiApiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: buildStudyPartnerPrompt(input),
-              },
-              ...(input.attachedDocument?.file
-                ? [
-                    {
-                      inlineData: {
-                        mimeType: input.attachedDocument.file.mimeType,
-                        data: input.attachedDocument.file.dataBase64,
-                      },
-                    },
-                  ]
-                : []),
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.5,
-        },
-      }),
-      signal: AbortSignal.timeout(60_000),
-    },
-  );
-
-  const payload = (await response.json()) as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{
-          text?: string;
-        }>;
-      };
-    }>;
-    usageMetadata?: GeminiUsageMetadata;
-    error?: { message?: string; details?: unknown };
-  };
-
-  if (!response.ok) {
-    throw geminiRequestError(response, payload.error, "Gemini failed to generate a study-partner reply.");
-  }
-
-  const text = payload.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text ?? "")
-    .join("")
-    .trim();
-
-  reportGeminiUsage(geminiChatModel, payload.usageMetadata, {
-    inputChars: buildStudyPartnerPrompt(input).length,
-    outputChars: text?.length ?? 0,
-  });
-
-  if (!text) {
-    throw new Error("Gemini returned an empty study-partner reply.");
-  }
-
-  return {
-    content: text,
-    model: geminiChatModel,
-  };
-}
-
 export async function* streamGeminiStudyPartnerReply(
   input: GenerateGeminiStudyPartnerReplyInput,
-  { checkCompletion = false } = {},
+  { checkCompletion = false, onModel }: {
+    checkCompletion?: boolean | undefined;
+    /** Told once which model is answering, when Google names it. */
+    onModel?: (model: string) => void;
+  } = {},
 ): AsyncGenerator<string, void, void> {
   if (!geminiApiKey) {
     throw new Error(
@@ -189,60 +111,53 @@ export async function* streamGeminiStudyPartnerReply(
     );
   }
 
+  let answeredBy: string | null = null;
+
   // Research chat (`checkCompletion`) counts a request that breaks off.
   const breakOff = (error: unknown): never => {
-    if (checkCompletion) reportUnfinishedGeminiRequest(geminiChatModel);
+    if (checkCompletion) reportUnfinishedGeminiRequest(answeredBy ?? geminiChatModel);
     throw error;
   };
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiChatModel}:streamGenerateContent?alt=sse&key=${geminiApiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: buildStudyPartnerPrompt(input),
-              },
-              ...(input.attachedDocument?.file
-                ? [
-                    {
-                      inlineData: {
-                        mimeType: input.attachedDocument.file.mimeType,
-                        data: input.attachedDocument.file.dataBase64,
-                      },
+  const response = await sendToGemini({
+    model: geminiChatModel,
+    stream: true,
+    timeoutMs: 60_000,
+    failure: "Gemini failed to generate a study-partner reply.",
+    body: {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: buildStudyPartnerPrompt(input),
+            },
+            ...(input.attachedDocument?.file
+              ? [
+                  {
+                    inlineData: {
+                      mimeType: input.attachedDocument.file.mimeType,
+                      data: input.attachedDocument.file.dataBase64,
                     },
-                  ]
-                : []),
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.5,
-          thinkingConfig: {
-            thinkingBudget: 0,
-          },
+                  },
+                ]
+              : []),
+          ],
         },
+      ],
+      generationConfig: geminiGenerationConfig(geminiChatModel, {
+        temperature: 0.5,
+        thinkingBudget: 0,
       }),
-      signal: AbortSignal.timeout(60_000),
     },
-  ).catch((error: unknown) => {
+  }).catch((error: unknown) => {
     // Sent, but no answer in time. Any other failure here never reached Gemini.
-    if (error instanceof DOMException && error.name === "TimeoutError") return breakOff(error);
+    if (isOutOfTime(error) ? error.sent : error instanceof DOMException && error.name === "TimeoutError") return breakOff(error);
     throw error;
   });
 
-  if (!response.ok || !response.body) {
-    // The body may not be valid JSON; the status still says what happened.
-    const payload = (await response.json().catch(() => null)) as { error?: { message?: string; details?: unknown } } | null;
-
-    throw geminiRequestError(response, payload?.error, "Gemini failed to generate a study-partner reply.");
+  if (!response.body) {
+    throw new Error("Gemini returned an empty study-partner reply.");
   }
 
   type StreamChunk = {
@@ -255,6 +170,7 @@ export async function* streamGeminiStudyPartnerReply(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
+    modelVersion?: unknown;
     error?: {
       message?: string;
     };
@@ -302,6 +218,12 @@ export async function* streamGeminiStudyPartnerReply(
         breakOff(new Error(chunk.error.message));
       }
 
+      // Before this chunk's text, so the label is right from the first word.
+      if (!answeredBy) {
+        answeredBy = readAnsweredModel(chunk.modelVersion);
+        if (answeredBy) onModel?.(answeredBy);
+      }
+
       // Cumulative rather than per chunk, so the last one wins.
       if (chunk.usageMetadata) {
         usage = chunk.usageMetadata;
@@ -322,7 +244,7 @@ export async function* streamGeminiStudyPartnerReply(
     if (done) break;
   }
 
-  reportGeminiUsage(geminiChatModel, usage, {
+  reportGeminiUsage(answeredBy ?? geminiChatModel, usage, {
     inputChars: buildStudyPartnerPrompt(input).length,
     outputChars: streamedChars,
   });

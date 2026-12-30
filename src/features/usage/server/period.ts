@@ -3,7 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { Prisma, UsageEntryStatus, UsageFeature } from "@prisma/client";
 import { prisma } from "@/src/lib/db/client";
-import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+import { getPeriodEnd, getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
 import { usagePercent } from "@/src/features/usage/domain/credits";
 import {
   DEFAULT_ALLOWANCE_CREDITS,
@@ -11,6 +11,7 @@ import {
   resolveUsageBand,
 } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
+import { readGoogleAi } from "@/src/features/usage/server/gemini-day";
 import {
   buildWeeklyUsage,
   lastSevenDayKeys,
@@ -24,58 +25,6 @@ type ReservedUsageEntry = { id: string };
 // outlives a statement: pg_advisory_lock and interactive transactions are
 // both unsafe there. A conditional UPDATE needs neither, which is what makes
 // the gate correct under concurrency rather than merely usually right.
-
-/**
- * The offset in force at a given instant, found by reading the wall clock in
- * the zone and reinterpreting those fields as if they were UTC.
- */
-function getZoneOffsetMs(instant: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(instant);
-
-  const read = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)?.value ?? "0");
-
-  // Some ICU builds render midnight as hour 24 of the previous day.
-  const hour = read("hour") % 24;
-
-  const asIfUtc = Date.UTC(
-    read("year"),
-    read("month") - 1,
-    read("day"),
-    hour,
-    read("minute"),
-    read("second"),
-  );
-
-  return asIfUtc - instant.getTime();
-}
-
-/** The UTC instant of the next local midnight. */
-export function getPeriodEnd(now: Date, timeZone: string) {
-  const [year, month, day] = getZonedDayKey(now, timeZone)
-    .split("-")
-    .map(Number) as [number, number, number];
-
-  const wallClockMidnight = Date.UTC(year, month - 1, day + 1, 0, 0, 0);
-
-  // Two passes: the first uses the offset at the wrong instant, the second
-  // uses the offset at the answer the first produced. That settles the case
-  // where a DST change falls between them.
-  const first = new Date(
-    wallClockMidnight - getZoneOffsetMs(new Date(wallClockMidnight), timeZone),
-  );
-
-  return new Date(wallClockMidnight - getZoneOffsetMs(first, timeZone));
-}
 
 export type OpenPeriod = {
   id: string;
@@ -114,13 +63,6 @@ function findLivePeriod(userId: string, now: Date) {
     orderBy: { periodEnd: "asc" },
     select: periodSelect,
   });
-}
-
-/** Whether today's Gemini requests are gone. Reads only: a day not yet opened has them all. */
-export async function isGeminiUsedUp(userId: string): Promise<boolean> {
-  const period = await findLivePeriod(userId, new Date());
-
-  return period !== null && period.geminiRequests >= period.geminiRequestAllowance;
 }
 
 /**
@@ -162,6 +104,8 @@ export async function openPeriod(input: {
       userId: input.userId,
       dayKey,
       periodEnd: getPeriodEnd(now, timeZone),
+      // Always written, so the column's own default of 1000 is never used, and
+      // a new number starts with each student's next day.
       allowanceCredits: DEFAULT_ALLOWANCE_CREDITS,
       geminiRequestAllowance: DEFAULT_GEMINI_REQUEST_ALLOWANCE,
     },
@@ -230,30 +174,6 @@ export async function sweepExpiredReservations(userId: string) {
 }
 
 /**
- * Takes the hold, or refuses.
- *
- * One statement, so two requests arriving together cannot both pass a check
- * only one of them has room for. Returning no row is the refusal.
- */
-export async function reserveCredits(input: {
-  periodId: string;
-  credits: number;
-}): Promise<OpenPeriod | null> {
-  const rows = await prisma.$queryRaw<OpenPeriod[]>(Prisma.sql`
-    UPDATE "UsagePeriod"
-       SET "reservedCredits" = "reservedCredits" + ${input.credits},
-           "updatedAt" = now()
-     WHERE "id" = ${input.periodId}
-       AND "spentCredits" + "reservedCredits" + ${input.credits} <= "allowanceCredits"
-    RETURNING "id", "dayKey", "periodEnd", "allowanceCredits",
-              "geminiRequestAllowance", "spentCredits", "reservedCredits",
-              "geminiRequests"
-  `);
-
-  return rows[0] ?? null;
-}
-
-/**
  * Takes a hold and creates the row that owns it in one database statement.
  *
  * The CTE is the compensation strategy: PostgreSQL rolls the UPDATE back if
@@ -263,9 +183,8 @@ export async function reserveCredits(input: {
  * row without an interactive transaction or session lock. The dependent,
  * materialized reservation CTE reads clock_timestamp() only after that update
  * returns, so time spent waiting for the period-row lock does not consume TTL.
- */
-/**
- * Takes the hold, or returns null.
+ *
+ * Returns null when the credits left don't cover the hold.
  *
  * **Credits are the only refusal condition, and `resolveLimitReason` in
  * `server/meter.ts` depends on that.** It tells the student why by reading a
@@ -344,7 +263,7 @@ export async function releaseReservation(input: {
  * Entry and period move together in one statement. The RESERVED predicate is
  * the idempotency key: a retry, expiry race, or simultaneous settle can win
  * once only. The entry keeps all provider usage, except that a waived turn
- * settles at 0 credits and a capped study set at its charge. The period
+ * settles at 0 credits and a capped turn at its charge. The period
  * receives the charge, which may be lower when a turn has a quoted maximum.
  */
 export async function settleReservation(input: {
@@ -401,7 +320,6 @@ type UsageBreakdownRow = {
   feature: UsageFeature | null;
   actualCredits: number;
   spentCredits: number;
-  geminiRequests: number;
 };
 
 /**
@@ -438,18 +356,18 @@ export async function readUsageSnapshot(input: {
 }): Promise<UsageSnapshot> {
   const period = await openPeriod(input);
 
-  const [breakdown, recentChatTurns] = await Promise.all([
+  const [breakdown, recentChatTurns, googleAi] = await Promise.all([
     // Read the period counters and entry totals in one snapshot so a
     // concurrent settlement cannot look like an absorbed overrun.
     prisma.$queryRaw<UsageBreakdownRow[]>(Prisma.sql`
       SELECT "entry"."feature"::text AS "feature",
              COALESCE(SUM("entry"."actualCredits"), 0)::integer AS "actualCredits",
-             "period"."spentCredits", "period"."geminiRequests"
+             "period"."spentCredits"
         FROM "UsagePeriod" AS "period"
         LEFT JOIN "UsageEntry" AS "entry"
           ON "entry"."periodId" = "period"."id" AND "entry"."status" = 'SETTLED'
        WHERE "period"."id" = ${period.id}
-       GROUP BY "entry"."feature", "period"."spentCredits", "period"."geminiRequests"
+       GROUP BY "entry"."feature", "period"."spentCredits"
     `),
     // Forecast from chat alone: it is the turn a student repeats, and mixing
     // in a collection quiz worth ten of them would make the number
@@ -465,10 +383,10 @@ export async function readUsageSnapshot(input: {
       take: forecastSampleSize,
       select: { actualCredits: true },
     }),
+    readGoogleAi(input.userId),
   ]);
 
   const spentCredits = breakdown[0]?.spentCredits ?? period.spentCredits;
-  const geminiRequests = breakdown[0]?.geminiRequests ?? period.geminiRequests;
   const percent = usagePercent({ allowanceCredits: period.allowanceCredits, spentCredits });
   const remainingCredits = Math.max(0, period.allowanceCredits - spentCredits);
 
@@ -490,8 +408,13 @@ export async function readUsageSnapshot(input: {
     usedCredits: spentCredits,
     allowanceCredits: period.allowanceCredits,
     remainingCredits,
-    geminiRequests,
-    geminiRequestAllowance: period.geminiRequestAllowance,
+    googleAi: googleAi && {
+      used: googleAi.used,
+      share: googleAi.share,
+      left: googleAi.left,
+      leftForScans: googleAi.leftForScans,
+      opensAt: googleAi.opensAt.toISOString(),
+    },
     estimatedRequestsRemaining,
     resetsAt: period.periodEnd.toISOString(),
     // The student breakdown follows the period's charged total, while an entry

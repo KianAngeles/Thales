@@ -40,8 +40,13 @@ vi.mock("@/src/features/documents/ui/detail/document-view-context", () => ({
 vi.mock("@/src/features/documents/ui/detail/delete-document-dialog", () => ({
   DeleteDocumentDialog: () => null,
 }));
+vi.mock("@/src/features/documents/actions/regenerate", () => ({
+  checkRegenerateAction: vi.fn(),
+  regeneratePartAction: vi.fn(),
+}));
 vi.mock("@/src/features/documents/ui/detail/regenerate-all-dialog", () => ({
   RegenerateAllDialog: () => null,
+  RegenerateAllStatus: () => null,
 }));
 
 import { Menu, MenuLinkItem } from "@/src/ui/menu";
@@ -130,7 +135,7 @@ describe("the document export item", () => {
         fileUrl={null}
         exportHref="/api/documents/d1/export"
         regenerateTargets={[]}
-        regeneratePrice={0}
+        regeneratePrices={{}}
         summaryEdited={false}
         summaryCount={0}
         flashcardCount={0}

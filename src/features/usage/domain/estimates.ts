@@ -15,6 +15,7 @@ import {
 import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { estimateSizedChatTurn, type ChatDocumentSize } from "@/src/features/usage/domain/chat-message-price";
 import { estimatePdfPages, estimateUsage, type UsageEstimate } from "@/src/features/usage/domain/credits";
+import { REGENERATE_PARTS, type RegeneratePrices } from "@/src/features/documents/domain/regenerate";
 import {
   countReadableWords,
   keptStudySetCount,
@@ -109,24 +110,33 @@ function documentChars(document: AiDocumentContext | null | undefined) {
 
   return textChars({
     ...document,
-    pdfPages: document.file ? base64PdfPages(document.file.dataBase64.length) : 0,
+    pdfPages: document.file
+      ? base64PdfPages(document.file.dataBase64.length, document.pageCount)
+      : 0,
   });
 }
 
-function base64PdfPages(base64Length: number) {
-  // Base64 carries three bytes in every four characters.
+function base64PdfPages(base64Length: number, pageCount: number | null | undefined) {
   return estimatePdfPages({
+    pageCount,
+    // Base64 carries three bytes in every four characters.
     fileSizeBytes: Math.floor((base64Length * 3) / 4),
   });
 }
 
-/** The PDF's pages from its stored size, as `documentChars` counts them from the file. */
-function storedPdfPages(hasPdf: boolean, fileSizeBytes: number | null) {
-  // The server counts pages from the padded base64 it holds, so the length of
-  // that is worked out here rather than using the file size as it is.
-  return hasPdf && fileSizeBytes
-    ? base64PdfPages(Math.ceil(fileSizeBytes / 3) * 4)
-    : 0;
+/** What a document's row says about its PDF. */
+export type StoredPdf = {
+  hasPdf: boolean;
+  /** Null while nobody has counted them: the size then gives a guess. */
+  pageCount: number | null;
+  fileSizeBytes: number | null;
+};
+
+/** The PDF's pages from its row, as `documentChars` gets them with the file in hand. */
+function storedPdfPages({ hasPdf, pageCount, fileSizeBytes }: StoredPdf) {
+  // The server guesses from the padded base64 it holds, so the length of that
+  // is worked out here rather than using the file size as it is.
+  return hasPdf ? base64PdfPages(Math.ceil((fileSizeBytes ?? 0) / 3) * 4, pageCount) : 0;
 }
 
 /** What a document adds to a chat message. */
@@ -138,14 +148,12 @@ export function chatDocumentSize(document: AiDocumentContext): ChatDocumentSize 
  * The same size from the lengths of a stored row, so a list of documents can
  * be priced without loading their text.
  */
-export function storedChatDocumentSize(row: {
+export function storedChatDocumentSize(row: StoredPdf & {
   title: number;
   notes: number;
   summary: number;
   extractedText: number;
   extractionStatus: DocumentExtractionStatus;
-  fileSizeBytes: number | null;
-  hasPdf: boolean;
 }): ChatDocumentSize {
   // The first message reads a PDF nobody has read yet, before the hold. How
   // much it finds isn't known here, so this counts the most it can send.
@@ -157,7 +165,7 @@ export function storedChatDocumentSize(row: {
       notes: { length: row.notes },
       summary: { length: row.summary },
       extractedText: { length: unread ? maxGroundingChars : row.extractedText },
-      pdfPages: storedPdfPages(row.hasPdf, row.fileSizeBytes),
+      pdfPages: storedPdfPages(row),
     }),
     hasPdf: row.hasPdf,
   };
@@ -214,10 +222,13 @@ export function estimateGeneration(input: {
   documents: Array<AiDocumentContext | null | undefined>;
   structured: boolean;
   quizIntent?: QuizIntent | null | undefined;
+  /** A whole PDF sent by itself, priced from its row. */
+  pdf?: StoredPdf | undefined;
 }): UsageEstimate {
   const promptChars = input.documents.reduce(
     (total, document) => total + documentChars(document),
-    generationPromptOverheadChars,
+    generationPromptOverheadChars +
+      (input.pdf ? storedPdfPages(input.pdf) * TOKENS_PER_PDF_PAGE * CHARS_PER_TOKEN : 0),
   );
 
   return estimateUsage({
@@ -227,7 +238,7 @@ export function estimateGeneration(input: {
     // As above: `groundingChars` has already priced each document's PDF or its
     // extraction, whichever is larger.
     signals: {
-      hasPdf: input.documents.some((document) => document?.hasPdfSource),
+      hasPdf: Boolean(input.pdf?.hasPdf) || input.documents.some((document) => document?.hasPdfSource),
       documentCount: input.documents.length,
       requestedItems: input.quizIntent?.questionCount,
       maxRequestedItems: MAX_QUIZ_QUESTIONS,
@@ -248,6 +259,8 @@ const OUTPUT_TOKENS_PER_ITEM: Record<StudySetKind, number> = {
 /** What a study set is priced from, known before anything is generated. */
 export type StudySourceSize = {
   promptChars: number;
+  /** How much of that is a saved summary. */
+  summaryChars?: number;
   hasPdf: boolean;
   documentCount: number;
   /** Notes plus extracted text, never the summary. Null: it can't be counted. */
@@ -295,6 +308,7 @@ export function studySourceSize(
       (total, document) => total + documentChars(document),
       generationPromptOverheadChars,
     ),
+    summaryChars: present.reduce((total, document) => total + (document.summary?.length ?? 0), 0),
     hasPdf: present.some((document) => document.hasPdfSource),
     documentCount: present.length,
     readableWords,
@@ -306,17 +320,15 @@ export function studySourceSize(
  * downloading the PDF. It has to agree with `studySourceSize` on the context
  * the server builds, or the price would change between page and click.
  */
-export function storedSourceSize(record: {
+export function storedSourceSize(record: StoredPdf & {
   title: string;
   content: string;
   summary: string | null;
   extractedText: string | null;
   extractionStatus: DocumentExtractionStatus;
-  fileSizeBytes: number | null;
-  hasPdf: boolean;
 }): StudySourceSize {
   const extractedText = record.extractedText ?? "";
-  const pdfPages = storedPdfPages(record.hasPdf, record.fileSizeBytes);
+  const pdfPages = storedPdfPages(record);
 
   return {
     promptChars:
@@ -328,6 +340,7 @@ export function storedSourceSize(record: {
         extractedText,
         pdfPages,
       }),
+    summaryChars: record.summary?.length ?? 0,
     hasPdf: record.hasPdf,
     documentCount: 1,
     readableWords: documentWords({
@@ -387,12 +400,17 @@ export function estimateSummary(size: StudySourceSize): UsageEstimate {
 export type RegenerateAllParts = { summary: boolean; flashcards: number; quiz: number };
 
 /**
- * The hold each step of "Regenerate everything" takes, null for a step that
+ * The hold each part of "Regenerate everything" takes, null for a part that
  * won't run. Kept in one place with the price, so the two can't drift apart.
+ *
+ * The cards and the quiz leave out the saved summary. The first part writes a
+ * new one, and if that is longer they would cost more than the student agreed
+ * to. They are still made with it: Thales pays for the difference.
  */
 export function regenerateAllEstimates(size: StudySourceSize, parts: RegenerateAllParts) {
+  const unsummarised = { ...size, promptChars: size.promptChars - (size.summaryChars ?? 0) };
   const set = (kind: StudySetKind, items: number) =>
-    items > 0 ? estimateStudySet({ size, kind, count: keptStudySetCount(items) }) : null;
+    items > 0 ? estimateStudySet({ size: unsummarised, kind, count: keptStudySetCount(items) }) : null;
 
   return {
     summary: parts.summary ? estimateSummary(size) : null,
@@ -401,10 +419,16 @@ export function regenerateAllEstimates(size: StudySourceSize, parts: RegenerateA
   };
 }
 
-/** The most "Regenerate everything" can cost: the sum of its steps' holds. */
-export function regenerateAllPrice(size: StudySourceSize, parts: RegenerateAllParts): number {
-  return Object.values(regenerateAllEstimates(size, parts)).reduce(
-    (total, estimate) => total + (estimate?.credits ?? 0),
-    0,
+/** The most each part can cost, without the parts that won't run. */
+export function regeneratePrices(size: StudySourceSize, parts: RegenerateAllParts): RegeneratePrices {
+  const estimates = regenerateAllEstimates(size, parts);
+
+  return Object.fromEntries(
+    REGENERATE_PARTS.flatMap((part) => (estimates[part] ? [[part, estimates[part].credits]] : [])),
   );
+}
+
+/** The most "Regenerate everything" can cost: the sum of its parts' holds. */
+export function regenerateAllPrice(size: StudySourceSize, parts: RegenerateAllParts): number {
+  return Object.values(regeneratePrices(size, parts)).reduce((total, credits) => total + credits, 0);
 }

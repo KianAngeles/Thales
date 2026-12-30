@@ -273,6 +273,11 @@ describe("the Gemini direct read", () => {
     expect(run.degradedGrounding).toBe(false);
   });
 
+  it("names the model Google says answered", async () => {
+    mocks.generateGeminiResearchJson.mockImplementation(async ({ onAnswer }) => { onAnswer?.("gemini-3.5-flash-lite"); return answer; });
+    expect((await generateSourceCardFromPdf(pdfInput)).model).toBe("gemini-3.5-flash-lite");
+  });
+
   it("sends the file, which is the entire point of spending the request", async () => {
     await generateSourceCardFromPdf(pdfInput);
 

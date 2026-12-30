@@ -1,3 +1,5 @@
+import { geminiDayOpensAt } from "@/src/features/usage/domain/gemini-day";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { PublicError, redactDiagnostic, toMessage } from "@/src/lib/errors";
 
 // Why a provider said no, kept rather than flattened into a sentence.
@@ -137,13 +139,13 @@ export function classifyProviderFailure(input: {
   return { ...base, kind: "other" };
 }
 
-/** Google resets daily free quotas at midnight Pacific time. */
-function secondsUntilPacificMidnight(now = new Date()) {
-  const [hours, minutes, seconds] = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric",
-  }).format(now).split(":").map(Number);
+function secondsUntil(moment: Date) {
+  return Math.max(0, Math.ceil((moment.getTime() - Date.now()) / 1000));
+}
 
-  return 86_400 - (hours * 3600 + minutes * 60 + seconds);
+/** Whether Google says the whole day is used up, and not only this minute. */
+export function isDailyQuota(status: number, error: { details?: unknown } | undefined) {
+  return status === 429 && /PerDay/i.test(JSON.stringify(error?.details ?? ""));
 }
 
 /** A Gemini refusal, typed, so a used-up quota or a bad key isn't read as no answer. */
@@ -160,11 +162,34 @@ export function geminiRequestError(
   });
 
   // A spent daily quota still says "retry in 38s", which would only fail again.
-  if (details.kind === "rate_limited" && /PerDay/i.test(JSON.stringify(error?.details ?? ""))) {
-    details.retryAfterSeconds = secondsUntilPacificMidnight();
+  if (isDailyQuota(response.status, error)) {
+    details.retryAfterSeconds = secondsUntil(geminiDayOpensAt(new Date()));
   }
 
   return new ProviderRequestError("Gemini", message, details);
+}
+
+/**
+ * Gemini's requests are used up: Thales's own count refused, so nothing was
+ * sent, or Google refused for the rest of its day (`google`). To a chain it is
+ * one more AI that can't answer now; when it was the only one, the student
+ * reads `limit`.
+ */
+export class GeminiLimitReached extends ProviderRequestError {
+  /** The usage-limit error, with when to come back. */
+  readonly limit: Error;
+
+  constructor(opensAt: Date, limit: Error, google?: ProviderRequestError) {
+    super("Gemini", google?.message ?? "Not asked: today's count is used up.", google?.details ?? {
+      kind: "rate_limited",
+      status: null,
+      retryAfterSeconds: secondsUntil(opensAt),
+      tokenLimit: null,
+      requestedTokens: null,
+    });
+    this.name = "GeminiLimitReached";
+    this.limit = limit;
+  }
 }
 
 /** The details off anything a provider call threw. */
@@ -252,11 +277,13 @@ export function aiNotSetUp(tag: string, keys = "GEMINI_API_KEY, GROQ_API_KEY, or
   });
 }
 
+export const AI_BUSY = "Thales is busy right now. Nothing was saved. Please come back in a little while.";
+
 const LONG_WAIT_SECONDS = 90 * 60;
 
 function busyMessage(waitSeconds: number | null) {
   if (waitSeconds === null) {
-    return "Thales is busy right now. Nothing was saved. Please come back in a little while.";
+    return AI_BUSY;
   }
 
   // Rounded up: a student who comes back early is only refused again.
@@ -277,8 +304,23 @@ function busyMessage(waitSeconds: number | null) {
  *   and say when if it is known.
  * - Otherwise anything too large: waiting won't help, a smaller request will.
  * - Otherwise a retired model or a bad key, which only the owner can fix.
+ *
+ * Unless the only one asked was Gemini, and its requests are used up: then it
+ * throws the usage-limit error, as when that is known before the turn. A job
+ * that ran out of time says that instead of blaming an AI.
  */
 export function providerChainError(failures: ProviderFailure[]): ProviderChainError {
+  const [first] = failures;
+  const outOfTime = failures.find(({ error }) => isOutOfTime(error));
+
+  if (outOfTime) {
+    throw outOfTime.error;
+  }
+
+  if (first?.error instanceof GeminiLimitReached && failures.every(({ error }) => error instanceof GeminiLimitReached)) {
+    throw first.error.limit;
+  }
+
   const details = failures.map(({ error }) => failureDetailsOf(error));
   const worthRetrying = details.filter(({ kind }) => kind === "rate_limited" || kind === "other");
   const tooLarge = details.some(({ kind }) => kind === "too_large");

@@ -6,6 +6,8 @@ import {
   type DocumentFormState,
 } from "@/src/features/documents/actions/documents";
 import { PrivateDetailsNote } from "@/src/features/documents/ui/private-details-note";
+import { RegeneratingNote, useRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
+import { useReportPending } from "@/src/ui/app/pending-actions";
 import { Button } from "@/src/ui/button";
 import { Input } from "@/src/ui/input";
 import { Textarea } from "@/src/ui/textarea";
@@ -30,7 +32,10 @@ export function UpdateDocumentForm({ document, collections }: UpdateDocumentForm
     updateDocumentAction,
     {},
   );
+  useReportPending(pending);
   const privateNoteId = useId();
+  const waitNoteId = useId();
+  const regenerating = useRegenerating();
 
   return (
     <form action={formAction} className="space-y-4">
@@ -95,8 +100,15 @@ export function UpdateDocumentForm({ document, collections }: UpdateDocumentForm
 
       <PrivateDetailsNote id={privateNoteId} />
 
+      <RegeneratingNote id={waitNoteId} keepsText />
+
       <div className="flex flex-col gap-3 sm:flex-row">
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button
+          type="submit"
+          size="lg"
+          disabled={pending || regenerating}
+          aria-describedby={regenerating ? waitNoteId : undefined}
+        >
           {pending ? "Saving changes..." : "Save changes"}
         </Button>
         <p className="text-ui leading-7 text-muted">

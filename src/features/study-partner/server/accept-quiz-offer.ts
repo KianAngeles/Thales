@@ -29,6 +29,7 @@ import {
 } from "@/src/features/study-partner/server/sessions";
 import { studySourceSize } from "@/src/features/usage/domain/estimates";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { prisma } from "@/src/lib/db/client";
@@ -115,6 +116,8 @@ function closed(message: string, status: 404 | 409) {
 export async function acceptQuizOffer(input: {
   user: { id: string; timeZone: string | null };
   supabase: SupabaseClient;
+  /** When the request began. */
+  startedAt: number;
   /** All three straight from the request body. */
   messageId: unknown;
   quotedCredits: unknown;
@@ -195,10 +198,9 @@ export async function acceptQuizOffer(input: {
     turn = await beginMeteredTurn({
       userId: user.id,
       timeZone: user.timeZone,
+      startedAt: input.startedAt,
       feature: UsageFeature.QUIZ,
       estimate,
-      // The button said "up to" this price.
-      capChargeAtHold: true,
       storeChargedCredits: true,
       needsGemini: needsGemini(source),
     });
@@ -208,6 +210,10 @@ export async function acceptQuizOffer(input: {
         { message: error.message, usage: error.snapshot },
         { status: 429 },
       );
+    }
+
+    if (isOutOfTime(error)) {
+      return NextResponse.json({ message: error.message }, { status: 503 });
     }
 
     throw error;

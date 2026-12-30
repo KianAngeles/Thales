@@ -4,27 +4,29 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 // Outside ordinary chat messages, no click spends a credit the student wasn't
-// shown first, or more than they were shown, and a failed run is free. This
-// reads every call that takes credits and fails until it keeps that promise.
+// shown first, or more than they were shown, and a failed run is free. A chat
+// message shows only a guide. The meter itself never charges more than a turn
+// holds (usage-meter.test.ts), so this reads every call that takes credits for the rest.
 
 const METER = "src/features/usage/server/meter";
 const RUNS = new Set(["runMetered", "beginMeteredTurn"]);
 const HOW_TO_FIX = [
   "A click that spends credits has to show its price first. In the same function as the call:",
   "1. Before it: if (estimate.credits > parseQuotedCredits(quoted)) return PRICE_CHANGED_MESSAGE and the new price.",
-  "2. In the call's options: capChargeAtHold: true, storeChargedCredits: true and, for runMetered, waiveOnFailure: true.",
+  "2. In the call's options: storeChargedCredits: true and, for runMetered, waiveOnFailure: true.",
   "   With beginMeteredTurn, give every settle() a `waive` that is true when the student got nothing.",
   "3. Save the result inside the metered work, so a failed save is free.",
-  "src/features/documents/actions/summaries.ts is a short example. Only an ordinary chat message may go on CHAT_MESSAGES instead.",
+  "src/features/documents/actions/summaries.ts is a short example. Only an ordinary chat message may go on CHAT_MESSAGES instead, and it still needs storeChargedCredits.",
 ].join("\n");
 
 /** Calls with no price to agree to. Ordinary chat messages only: ask before adding anything else. */
-const CHAT_MESSAGES: Record<string, { calls: number; reason: string }> = {
+const CHAT_MESSAGES: Record<string, { calls: number; reason: string; pricedWhen?: string }> = {
   "app/api/study-partner/messages/route.ts": {
     calls: 1, reason: "A Study Partner message. The line under the box says what one can cost.",
   },
   "app/api/research/messages/route.ts": {
-    calls: 1, reason: "A project chat message. Asking again is the other call in this file, and is priced.",
+    calls: 1, reason: "A project chat message. Asking again uses the same call, and its price has to be checked before it.",
+    pricedWhen: "askAgain",
   },
   "src/features/study-partner/actions/study-partner.ts": {
     calls: 1, reason: "A Study Partner message sent by a form that no page shows any more.",
@@ -38,7 +40,8 @@ const OWN_STORED_CREDITS: Record<string, string> = {
 
 type File = { path: string; text: string };
 type Exceptions = typeof CHAT_MESSAGES;
-type Call = { file: string; line: number; name: string; problems: string[]; chat: boolean };
+type Call = { file: string; line: number; name: string; problems: string[]; chat: boolean; pricedWhen: (condition: string) => boolean };
+const NO_STORED_CHARGE = "no storeChargedCredits: true";
 
 const bare = (node: ts.Expression): ts.Expression =>
   ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isAwaitExpression(node)
@@ -136,8 +139,9 @@ function stopsAtHigherPrice(statement: ts.Statement, known: Set<string>): boolea
   return conditions.some(isPriceCheck) && conditions.every((entry) => isPriceCheck(entry) || known.has(entry.getText()));
 }
 
-function checksThePriceFirst(call: ts.Node): boolean {
-  const known = new Set<string>();
+/** `when` is a condition taken to hold: a check that applies only then counts. */
+function checksThePriceFirst(call: ts.Node, when?: string): boolean {
+  const known = new Set<string>(when === undefined ? [] : [when]);
   for (let node = call; node.parent; node = node.parent) {
     const { parent } = node;
     if (ts.isConditionalExpression(parent) && parent.whenTrue === node) parts(parent.condition).forEach((entry) => known.add(entry.getText()));
@@ -175,8 +179,7 @@ function problemsOf(path: string, call: ts.CallExpression, name: string): string
 
   return [
     ...(checksThePriceFirst(call) ? [] : ["nothing checks the shown price before it"]),
-    ...(isTrue(options?.get("capChargeAtHold")) ? [] : ["no capChargeAtHold: true"]),
-    ...(isTrue(stored) || ownStored ? [] : ["no storeChargedCredits: true"]),
+    ...(isTrue(stored) || ownStored ? [] : [NO_STORED_CHARGE]),
     ...(name === "runMetered"
       ? isTrue(options?.get("waiveOnFailure")) ? [] : ["no waiveOnFailure: true"]
       : settlesFreeOnFailure(call) ? [] : ["a settle() without `waive`"]),
@@ -220,7 +223,7 @@ function readRuns({ path, text }: File): { calls: Call[]; hidden: string[] } {
         const feature = optionsOf(parent.arguments[0])?.get("feature");
         calls.push({
           file: path, line: lineOf(node), name: node.text, problems: problemsOf(path, parent, node.text),
-          chat: feature?.getText() === "UsageFeature.CHAT",
+          chat: feature?.getText() === "UsageFeature.CHAT", pricedWhen: (condition) => checksThePriceFirst(parent, condition),
         });
       } else hide(node, `uses ${node.text} without calling it, so another name could spend credits`);
     }
@@ -237,10 +240,11 @@ function unpricedRuns(files: File[], exceptions: Exceptions = {}): string {
 
   for (const [index, { calls }] of read.entries()) {
     const { path } = files[index]!;
-    const allowed = Object.hasOwn(exceptions, path) ? exceptions[path]!.calls : 0;
+    const { calls: allowed = 0, pricedWhen } = Object.hasOwn(exceptions, path) ? exceptions[path]! : {};
     const failing = calls.filter(({ problems }) => problems.length > 0);
-    if (failing.length === allowed && failing.every(({ chat }) => chat)) continue;
-    if (allowed > 0) wrong.push(`${path} may hold ${allowed} ordinary chat message (UsageFeature.CHAT) and nothing else unpriced; it has ${failing.length} unpriced:`);
+    if (pricedWhen !== undefined && !failing.every((call) => call.pricedWhen(pricedWhen))) wrong.push(`${path}: nothing checks the shown price when ${pricedWhen}`);
+    if (failing.length === allowed && failing.every(({ chat, problems }) => chat && !problems.includes(NO_STORED_CHARGE))) continue;
+    if (allowed > 0) wrong.push(`${path} may hold ${allowed} ordinary chat message (UsageFeature.CHAT), stored at its charge, and nothing else unpriced; it has ${failing.length} unpriced:`);
     wrong.push(...failing.map(({ file, line, name, problems }) => `${file}:${line} ${name}: ${problems.join("; ")}`));
   }
   for (const path of Object.keys(exceptions)) {
@@ -284,7 +288,7 @@ describe("every AI run in the app", () => {
 describe("what this test refuses", () => {
   const imports = `import { beginMeteredTurn, runMetered } from "@/src/features/usage/server/meter";\n`;
   const check = `if (estimate.credits > parseQuotedCredits(form.get("quotedCredits"))) { return { quote: estimate.credits }; }`;
-  const options = `feature: UsageFeature.QUIZ, estimate, capChargeAtHold: true, storeChargedCredits: true, waiveOnFailure: true`;
+  const options = `feature: UsageFeature.QUIZ, estimate, storeChargedCredits: true, waiveOnFailure: true`;
   const run = `await runMetered({ ${options} }, work);`;
   const action = (body: string, name = "go") => `export async function ${name}(form) { const estimate = price(); ${body} }\n`;
   const good = imports + action(check + run);
@@ -306,7 +310,7 @@ describe("what this test refuses", () => {
     expect(message).toContain("CHAT_MESSAGES");
   });
 
-  it.each(["capChargeAtHold", "storeChargedCredits", "waiveOnFailure"])("a call without %s", (option) => {
+  it.each(["storeChargedCredits", "waiveOnFailure"])("a call without %s", (option) => {
     for (const other of ["", `${option}: false,`, `${option}: maybe,`, `// ${option}: true,\n`]) {
       expect(judge(good.replace(`${option}: true`, other).replace(/,\s*,/g, ","))).toContain(`no ${option}: true`);
     }
@@ -338,8 +342,8 @@ describe("what this test refuses", () => {
   });
 
   it("options it can't read, or that something later can undo", () => {
-    expect(judge(imports + action(`${check} await runMetered({ ${options}, ...more }, work);`))).toContain("no capChargeAtHold: true");
-    expect(judge(imports + action(`${check} let input = { ${options} }; await runMetered(input, work);`))).toContain("no capChargeAtHold: true");
+    expect(judge(imports + action(`${check} await runMetered({ ${options}, ...more }, work);`))).toContain("no storeChargedCredits: true");
+    expect(judge(imports + action(`${check} let input = { ${options} }; await runMetered(input, work);`))).toContain("no storeChargedCredits: true");
     // A wrapper: the price and the promise are up to whoever calls it.
     expect(judge(`${imports}export const spend = (input, work) => runMetered(input, work);`)).toContain("nothing checks the shown price");
   });
@@ -368,11 +372,17 @@ describe("what this test refuses", () => {
 
   it("anything but one chat message in a file on the list", () => {
     const list = { "src/chat.ts": { calls: 1, reason: "chat" } };
-    const message = imports + action("await runMetered({ feature: UsageFeature.CHAT, estimate }, work);");
+    const message = imports + action("await runMetered({ feature: UsageFeature.CHAT, estimate, storeChargedCredits: true }, work);");
     expect(judge(message, "src/chat.ts", list)).toBe("");
+    expect(judge(message.replace(", storeChargedCredits: true", ""), "src/chat.ts", list)).toContain("no storeChargedCredits: true");
     expect(judge(message + action(check + run, "priced"), "src/chat.ts", list)).toBe("");
     expect(judge(message + action(run, "other"), "src/chat.ts", list)).toContain("it has 2 unpriced");
     expect(judge(imports + action(run), "src/chat.ts", list)).toContain("nothing else unpriced");
+    // One call for both: the price still has to be checked when there is one.
+    const both = { "src/chat.ts": { ...list["src/chat.ts"], pricedWhen: "asking" } };
+    const asking = check.replace("if (", "if (asking && ");
+    expect(judge(message.replace("await runMetered", `${asking} await runMetered`), "src/chat.ts", both)).toBe("");
+    expect(judge(message, "src/chat.ts", both)).toContain("nothing checks the shown price when asking");
     // An entry nothing needs any more.
     expect(judge(good, "src/chat.ts", list)).toContain("it has 0 unpriced");
     expect(judge(good, "src/a.ts", list)).toContain("src/chat.ts is on CHAT_MESSAGES but is gone");

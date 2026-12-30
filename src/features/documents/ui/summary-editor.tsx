@@ -1,10 +1,12 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useId, useState, type ReactNode } from "react";
 import {
   updateSummaryAction,
   type SummaryEditFormState,
 } from "@/src/features/documents/actions/summaries";
+import { RegeneratingNote, useRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
+import { useReportPending } from "@/src/ui/app/pending-actions";
 import { Button } from "@/src/ui/button";
 import { Textarea } from "@/src/ui/textarea";
 import { useOpenUntilSaved } from "@/src/ui/hooks/use-open-until-saved";
@@ -31,7 +33,13 @@ export function SummaryEditor({
     SummaryEditFormState,
     FormData
   >(updateSummaryAction, {});
+  useReportPending(pending);
   const [editing, setEditing] = useOpenUntilSaved(state);
+  // The summary the student started from, once they typed something. A refresh
+  // leaves typed text alone, so a newer summary would otherwise go unseen.
+  const [typedOver, setTypedOver] = useState<string | null>(null);
+  const waitNoteId = useId();
+  const regenerating = useRegenerating();
 
   if (editing) {
     return (
@@ -48,14 +56,35 @@ export function SummaryEditor({
           <span className="text-label font-medium text-faint">
             Summary — Markdown is kept
           </span>
-          <Textarea name="content" defaultValue={content} required rows={16} />
+          <Textarea
+            // Untouched, it follows a newer summary. Typed in, it stays as it is.
+            key={typedOver ?? content}
+            name="content"
+            defaultValue={content}
+            required
+            rows={16}
+            onChange={() => setTypedOver((started) => started ?? content)}
+          />
           {state.fieldErrors?.content ? (
             <span className="text-ui text-warning">{state.fieldErrors.content}</span>
           ) : null}
         </label>
 
+        {typedOver !== null && typedOver !== content && !pending ? (
+          <p role="status" className="rounded-panel border border-warning/45 px-4 py-3 text-ui leading-6 text-warning">
+            A new summary was saved while you were editing. Your text is still here. Saving it replaces the new
+            summary; Cancel keeps the new one.
+          </p>
+        ) : null}
+        <RegeneratingNote id={waitNoteId} keepsText />
+
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" size="sm" disabled={pending}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={pending || regenerating}
+            aria-describedby={regenerating ? waitNoteId : undefined}
+          >
             {pending ? "Saving..." : "Save summary"}
           </Button>
           <Button
@@ -80,7 +109,10 @@ export function SummaryEditor({
           type="button"
           variant="secondary"
           size="sm"
-          onClick={() => setEditing(true)}
+          onClick={() => {
+            setTypedOver(null);
+            setEditing(true);
+          }}
         >
           Edit summary
         </Button>

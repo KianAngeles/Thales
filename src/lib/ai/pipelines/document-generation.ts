@@ -35,6 +35,7 @@ import {
   type StudySetKind,
 } from "@/src/features/documents/domain/study-set-size";
 import { studySetOutputTokens } from "@/src/features/usage/domain/estimates";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
@@ -75,7 +76,8 @@ type Attempt<T> = {
   model: string;
   degradedGrounding: boolean;
   requiresFallbackGrounding: boolean;
-  run: () => Promise<T>;
+  /** Names the model only when the answer itself did. */
+  run: () => Promise<{ value: T; model?: string }>;
 };
 
 /**
@@ -105,13 +107,17 @@ async function runChain<T>(
     }
 
     try {
+      const { value, model } = await attempt.run();
+
       return {
-        value: await attempt.run(),
+        value,
         provider: attempt.provider,
-        model: attempt.model,
+        model: model ?? attempt.model,
         degradedGrounding: attempt.degradedGrounding,
       };
     } catch (error) {
+      if (isOutOfTime(error)) throw error;
+
       console.warn(
         `[generation] ${attempt.label}: ${redactDiagnostic(toMessage(error))} — trying the next provider.`,
       );
@@ -213,20 +219,21 @@ export async function generateSummaryWithFallback(
       model: geminiSummaryModel,
       degradedGrounding: geminiDegraded(document),
       requiresFallbackGrounding: false,
-      run: async () =>
-        (
-          await generateGeminiSummary({
-            title: document.title,
-            content: geminiSourceText(document),
-            file: document.file
-              ? {
-                  name: document.fileName || "document.pdf",
-                  mimeType: document.file.mimeType,
-                  dataBase64: document.file.dataBase64,
-                }
-              : undefined,
-          })
-        ).content,
+      run: async () => {
+        const { content, model } = await generateGeminiSummary({
+          title: document.title,
+          content: geminiSourceText(document),
+          file: document.file
+            ? {
+                name: document.fileName || "document.pdf",
+                mimeType: document.file.mimeType,
+                dataBase64: document.file.dataBase64,
+              }
+            : undefined,
+        });
+
+        return { value: content, model };
+      },
     });
   }
 
@@ -237,8 +244,8 @@ export async function generateSummaryWithFallback(
       model: provider.model,
       degradedGrounding: fallbackDegraded(grounding),
       requiresFallbackGrounding: true,
-      run: () =>
-        completeChat(
+      run: async () => ({
+        value: await completeChat(
           provider,
           buildSummaryMessages(
             document,
@@ -248,6 +255,7 @@ export async function generateSummaryWithFallback(
           ),
           { temperature: 0.3, maxTokens: 2048 },
         ),
+      }),
     });
   }
 
@@ -417,26 +425,23 @@ export async function generateFlashcardsWithFallback(
       model: geminiFlashcardModel,
       degradedGrounding: geminiDegraded(document),
       requiresFallbackGrounding: false,
-      run: async () =>
-        usableItems(
-          (
-            await generateGeminiFlashcards({
-              title: document.title,
-              content: geminiSourceText(document),
-              summary: document.summary ?? undefined,
-              count,
-              file: document.file
-                ? {
-                    name: document.fileName || "document.pdf",
-                    mimeType: document.file.mimeType,
-                    dataBase64: document.file.dataBase64,
-                  }
-                : undefined,
-            })
-          ).cards,
+      run: async () => {
+        const { cards, model } = await generateGeminiFlashcards({
+          title: document.title,
+          content: geminiSourceText(document),
+          summary: document.summary ?? undefined,
           count,
-          "Gemini did not return enough usable flashcards.",
-        ),
+          file: document.file
+            ? {
+                name: document.fileName || "document.pdf",
+                mimeType: document.file.mimeType,
+                dataBase64: document.file.dataBase64,
+              }
+            : undefined,
+        });
+
+        return { value: usableItems(cards, count, "Gemini did not return enough usable flashcards."), model };
+      },
     });
   }
 
@@ -447,8 +452,8 @@ export async function generateFlashcardsWithFallback(
       model: provider.structuredModel,
       degradedGrounding: fallbackDegraded(grounding),
       requiresFallbackGrounding: true,
-      run: async () =>
-        parseFlashcards(
+      run: async () => ({
+        value: parseFlashcards(
           await completeStructured(
             provider,
             buildFlashcardMessages(
@@ -466,6 +471,7 @@ export async function generateFlashcardsWithFallback(
           ),
           count,
         ),
+      }),
     });
   }
 
@@ -606,27 +612,24 @@ export async function generateQuizWithFallback(
       model: geminiQuizModel,
       degradedGrounding: geminiDegraded(document),
       requiresFallbackGrounding: false,
-      run: async () =>
-        usableItems(
-          (
-            await generateGeminiQuiz({
-              title: document.title,
-              content: geminiSourceText(document),
-              summary: document.summary ?? undefined,
-              preferences,
-              isCollection: Boolean(document.collection),
-              file: document.file
-                ? {
-                    name: document.fileName || "document.pdf",
-                    mimeType: document.file.mimeType,
-                    dataBase64: document.file.dataBase64,
-                  }
-                : undefined,
-            })
-          ).questions,
-          count,
-          "Gemini did not return enough usable quiz questions.",
-        ),
+      run: async () => {
+        const { questions, model } = await generateGeminiQuiz({
+          title: document.title,
+          content: geminiSourceText(document),
+          summary: document.summary ?? undefined,
+          preferences,
+          isCollection: Boolean(document.collection),
+          file: document.file
+            ? {
+                name: document.fileName || "document.pdf",
+                mimeType: document.file.mimeType,
+                dataBase64: document.file.dataBase64,
+              }
+            : undefined,
+        });
+
+        return { value: usableItems(questions, count, "Gemini did not return enough usable quiz questions."), model };
+      },
     });
   }
 
@@ -637,8 +640,8 @@ export async function generateQuizWithFallback(
       model: provider.structuredModel,
       degradedGrounding: fallbackDegraded(grounding),
       requiresFallbackGrounding: true,
-      run: async () =>
-        parseQuizQuestions(
+      run: async () => ({
+        value: parseQuizQuestions(
           await completeStructured(
             provider,
             buildQuizMessages(
@@ -661,6 +664,7 @@ export async function generateQuizWithFallback(
           ),
           count,
         ),
+      }),
     });
   }
 

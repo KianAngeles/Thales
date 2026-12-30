@@ -21,6 +21,20 @@ import { z } from "zod";
 
 const optionalString = z.string().trim().min(1).optional();
 
+const GEMINI_DAILY_REQUESTS = 450;
+const GEMINI_SCANNED_RESERVE = 30;
+
+/** A whole number. A wrong value must not stop the app, so it is logged and the default used. */
+const wholeNumber = (name: string, fallback: number, minimum: number) =>
+  z.string().trim().optional().transform((value) => {
+    if (!value) return fallback;
+    // Nine digits at most, which still fits a database integer.
+    if (/^\d{1,9}$/.test(value) && Number(value) >= minimum) return Number(value);
+
+    console.error(`[env] ${name} must be a whole number of ${minimum} or more. Using ${fallback}.`);
+    return fallback;
+  });
+
 const schema = z.object({
   databaseUrl: z.string().min(1, "DATABASE_URL is not set."),
 
@@ -34,6 +48,12 @@ const schema = z.object({
   geminiQuizModel: optionalString,
   geminiChatModel: optionalString,
   geminiResearchModel: optionalString,
+  // Google's free AI allows 500 requests a day for all of Thales (and 15, or
+  // 250,000 tokens, a minute): how many to use, how many one student may use,
+  // and how many of the day's last ones are only for PDFs no other AI can read.
+  geminiDailyRequests: wholeNumber("GEMINI_DAILY_REQUESTS", GEMINI_DAILY_REQUESTS, 1),
+  geminiStudentRequests: wholeNumber("GEMINI_STUDENT_REQUESTS", 40, 1),
+  geminiScannedReserve: wholeNumber("GEMINI_SCANNED_RESERVE", GEMINI_SCANNED_RESERVE, 0),
 
   groqApiKey: optionalString,
   groqChatModel: optionalString,
@@ -56,6 +76,17 @@ const schema = z.object({
   // Who may use Thales. Any text passes, so a bad value can't stop the app.
   inviteOnly: z.string().trim().toLowerCase().optional(),
   ownerEmail: z.string().trim().toLowerCase().optional(),
+}).transform((values) => {
+  if (values.geminiScannedReserve < values.geminiDailyRequests) return values;
+
+  // Nothing would be left for ordinary work. The day's number stands, so a day
+  // set low by hand can't turn into the much higher default.
+  const geminiScannedReserve = GEMINI_SCANNED_RESERVE < values.geminiDailyRequests ? GEMINI_SCANNED_RESERVE : 0;
+
+  console.error(
+    `[env] GEMINI_SCANNED_RESERVE must be lower than GEMINI_DAILY_REQUESTS (${values.geminiDailyRequests}). Using ${geminiScannedReserve}.`,
+  );
+  return { ...values, geminiScannedReserve };
 });
 
 const parsed = schema.safeParse({
@@ -71,6 +102,9 @@ const parsed = schema.safeParse({
   geminiQuizModel: process.env.GEMINI_QUIZ_MODEL,
   geminiChatModel: process.env.GEMINI_CHAT_MODEL,
   geminiResearchModel: process.env.GEMINI_RESEARCH_MODEL,
+  geminiDailyRequests: process.env.GEMINI_DAILY_REQUESTS,
+  geminiStudentRequests: process.env.GEMINI_STUDENT_REQUESTS,
+  geminiScannedReserve: process.env.GEMINI_SCANNED_RESERVE,
 
   groqApiKey: process.env.GROQ_API_KEY,
   groqChatModel: process.env.GROQ_CHAT_MODEL,

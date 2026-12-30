@@ -6,8 +6,11 @@ import { listDraftSections } from "@/src/features/research/server/section-draft"
 import { buildProjectReferences } from "@/src/features/research/server/references";
 import { buildProjectMarkdown, projectExportSlug } from "@/src/features/research/server/export";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
+import { inPieces } from "@/src/server/downloads/pieces";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
+
+export const maxDuration = 300;
 
 export async function GET(
   request: NextRequest,
@@ -53,7 +56,7 @@ export async function GET(
     appendix: request.nextUrl.searchParams.get("appendix") === "1"
       ? buildAiUseAppendix(sections, appUser.timeZone) : undefined,
   });
-  return finalizeResponse(new NextResponse(body, {
+  return finalizeResponse(new NextResponse(inPieces("project export", () => [body]), {
     headers: {
       "content-type": format === "bibtex" ? "application/x-bibtex; charset=utf-8" : "text/markdown; charset=utf-8",
       "content-disposition": 'attachment; filename="' + filename + '"',

@@ -10,6 +10,8 @@ import { importScholarSource } from "@/src/features/research/server/scholar/impo
 import { saveOpenAccessCopy } from "@/src/features/research/server/scholar/open-access-copy";
 import type { PaperCardRow } from "@/src/features/research/domain/chat-reply";
 
+export const maxDuration = 300;
+
 // Imports ticked rows from a stored chat card. The rows come from the saved
 // message, never from the request, so an old card imports as well as a new one.
 // Each added row then gets a readable copy the same way the Sources panel does:

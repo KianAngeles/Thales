@@ -10,6 +10,8 @@ import { normalizeDoi } from "@/src/features/research/server/scholar/normalize";
 import { searchScholarForProject } from "@/src/features/research/server/scholar/search-for-project";
 import { readResearchCard, storeResearchCard } from "@/src/features/research/domain/chat-reply";
 
+export const maxDuration = 300;
+
 // "Show more" for a stored papers card: the same query, continued from the
 // saved cursors. No model call; appends new results and saves the card back.
 

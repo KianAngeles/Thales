@@ -15,7 +15,7 @@ import { promptCharBudget } from "@/src/lib/ai/token-budget";
 /**
  * The line under a project chat's box: the request that carries every paper
  * that fits. Null when no message would cost anything, because no AI is set up
- * or the project has no paper it can read.
+ * or the project has no paper it can read, and when it can't be worked out.
  */
 export async function readResearchMessagePrice(input: {
   user: { id: string };
@@ -59,6 +59,9 @@ export async function readResearchMessagePrice(input: {
   const plan = await planResearchChat({
     userId: user.id, message: "", context, historyFor,
   });
+  // The count may be readable again by the time a message is sent with every
+  // paper, which costs more. No price is better than one that is too low.
+  if (plan.countUnread) return null;
   if (plan.sent === plan.full) return chatMessagePrice({ provider, historyChars: history, document });
 
   // Some papers must stay out, and the question decides which. Whichever they

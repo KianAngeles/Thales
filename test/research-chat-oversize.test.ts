@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   thread: vi.fn(),
   saveQuestion: vi.fn(),
   saveReply: vi.fn(),
-  period: vi.fn(),
+  googleAi: vi.fn(), period: vi.fn(),
   reserve: vi.fn(),
   settle: vi.fn(),
   release: vi.fn(),
@@ -61,13 +61,13 @@ vi.mock("@/src/features/usage/server/period", () => ({
   settleReservation: mocks.settle,
   releaseReservation: mocks.release,
   readUsageSnapshot: async () => ({}),
-  isGeminiUsedUp: async () => {
-    const period = await mocks.period();
-    return period.geminiRequests >= period.geminiRequestAllowance;
-  },
+}));
+vi.mock("@/src/features/usage/server/gemini-day", () => ({
+  readGoogleAi: mocks.googleAi,
+  isGeminiUsedUp: async () => (await mocks.googleAi()).left === 0,
 }));
 vi.mock("@/src/lib/ai/gemini/client", () => ({
-  isGeminiConfigured: mocks.geminiConfigured, geminiChatModel: "gemini-test", generateGeminiText: vi.fn(),
+  isGeminiConfigured: mocks.geminiConfigured, geminiChatModel: "gemini-test",
 }));
 vi.mock("@/src/lib/ai/gemini/chat", () => ({ streamGeminiStudyPartnerReply: mocks.geminiChat }));
 vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({
@@ -168,14 +168,18 @@ async function expectWholeCards(system: string, ids: string[]) {
   }
 }
 
+/** The day's count, with this many requests left for an ordinary message. */
+const googleAi = (left: number) => ({ used: 1, share: 5, left, leftForScans: left, opensAt: new Date("2099-01-01T08:00:00Z") });
+
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.period.mockResolvedValue({ id: "period" });
   for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
   mocks.sources.mockResolvedValue(Array.from({ length: 12 }, (_, i) => row(i)));
   mocks.thread.mockReturnValue(longThread());
   mocks.saveQuestion.mockResolvedValue({ id: "chat", title: "t", updatedAt: new Date() });
   mocks.saveReply.mockResolvedValue({ id: "new-reply" });
-  mocks.period.mockResolvedValue({ id: "period", geminiRequests: 18, geminiRequestAllowance: 18 });
+  mocks.googleAi.mockResolvedValue(googleAi(0));
   mocks.reserve.mockResolvedValue({ id: "entry" });
   mocks.settle.mockResolvedValue(true);
   mocks.release.mockResolvedValue(true);
@@ -203,7 +207,7 @@ describe("1. a request too big for Groq", () => {
   });
 
   it("goes to Gemini when it still has requests today", async () => {
-    mocks.period.mockResolvedValue({ id: "period", geminiRequests: 3, geminiRequestAllowance: 18 });
+    mocks.googleAi.mockResolvedValue(googleAi(15));
     const all = await events(await send({ message: WHOLE_PROJECT }));
     expect(of(all, "meta")).toMatchObject({ provider: "GEMINI" });
     expect(of(all, "saved")).toMatchObject({ givenCount: 12 });
@@ -239,6 +243,18 @@ describe("2. only Groq is left", () => {
     expect(of(all, "saved")).toMatchObject({ givenCount: ids.length, availableCount: 12 });
     // As many as fit: one more paper would have gone over.
     expect(drafts()[0].chars + 2_100).toBeGreaterThan(GROQ_ROOM);
+  });
+
+  it("answers the same way when Google's count can't be read, and says so in the log", async () => {
+    mocks.googleAi.mockRejectedValueOnce(new Error("no answer"));
+    const all = await events(await send({ message: WHOLE_PROJECT }));
+    const ids = await savedIds();
+
+    expect(drafts()).toHaveLength(1);
+    expect(ids.length).toBeLessThan(12);
+    await expectWholeCards(drafts()[0].system, ids);
+    expect(of(all, "saved")).toMatchObject({ givenCount: ids.length, availableCount: 12 });
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Google AI"), expect.objectContaining({ message: "no answer" }));
   });
 
   it("re-asking with all papers drops them the same way", async () => {
@@ -311,8 +327,8 @@ describe("2. only Groq is left", () => {
 
   it("follows the papers sent when Gemini's day resets between the plan and the turn", async () => {
     // Used up when the turn is planned; a new day by the time it is metered.
-    mocks.period.mockResolvedValueOnce({ id: "period", geminiRequests: 18, geminiRequestAllowance: 18 })
-      .mockResolvedValue({ id: "next", geminiRequests: 0, geminiRequestAllowance: 18 });
+    mocks.googleAi.mockResolvedValueOnce(googleAi(0))
+      .mockResolvedValue(googleAi(14));
     const all = await events(await send({ message: WHOLE_PROJECT }));
     expect(of(all, "meta")).toMatchObject({ provider: "GEMINI", sourceIds: ALL });
     expect(await savedIds()).toEqual(ALL);
@@ -344,6 +360,20 @@ describe("3. nobody can take the request", () => {
     const response = await send({ message: `${WHOLE_PROJECT} ${fill("detail", 3_800)}` });
     expect(response.status).toBe(413);
     expect(await response.json()).toEqual({ message: TOO_LARGE });
+    nothingHappened();
+  });
+
+  it("says to try again, not that it's too large, when Google's count can't be read", async () => {
+    mocks.thread.mockReturnValue(longThread(11_000));
+    mocks.googleAi.mockRejectedValue(new Error("no answer"));
+    const sent = await send({ message: `${WHOLE_PROJECT} ${fill("detail", 3_800)}` });
+    const quoted = await quote();
+    const asked = await send({ intent: "ask-all", messageId: "a5", quotedCredits: 500 });
+
+    for (const response of [sent, quoted, asked]) {
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ message: "Thales is busy right now. Nothing was saved. Please come back in a little while." });
+    }
     nothingHappened();
   });
 
@@ -407,11 +437,11 @@ describe("4. the Ask again using all price", () => {
 
   it("is for every paper while Gemini has requests left", async () => {
     const atLimit = await price();
-    mocks.period.mockResolvedValue({ id: "period", geminiRequests: 17, geminiRequestAllowance: 18 });
+    mocks.googleAi.mockResolvedValue(googleAi(1));
     expect(await price()).toBeGreaterThan(atLimit);
   });
 
-  const geminiBack = () => mocks.period.mockResolvedValue({ id: "period", geminiRequests: 17, geminiRequestAllowance: 18 });
+  const geminiBack = () => mocks.googleAi.mockResolvedValue(googleAi(1));
   const nothingMore = (given: number) =>
     `This reply already used every paper that fits right now (${given} of 12). Try again later, when all 12 can be sent.`;
   /** The reply was given what Groq alone can take, as a real one would have been. */
@@ -446,7 +476,7 @@ describe("4. the Ask again using all price", () => {
     geminiBack();
     const { credits } = await (await quote()).json();
     // Gemini ran out between the quote and the click.
-    mocks.period.mockResolvedValue({ id: "period", geminiRequests: 18, geminiRequestAllowance: 18 });
+    mocks.googleAi.mockResolvedValue(googleAi(0));
 
     const response = await send({ intent: "ask-all", messageId: "a5", quotedCredits: credits });
     expect(response.status).toBe(409);

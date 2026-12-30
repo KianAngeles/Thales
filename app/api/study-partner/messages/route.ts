@@ -15,7 +15,6 @@ import {
 } from "@/src/server/guards/rate-limit";
 import { buildNavigationContext } from "@/src/features/study-partner/server/navigation-context";
 import {
-  generateChatTitle,
   isAnyChatProviderConfigured,
   streamStudyPartnerReply,
 } from "@/src/features/study-partner/server/chain";
@@ -35,7 +34,10 @@ import { keepWidgetSession } from "@/src/features/study-partner/server/sessions"
 import { getErrorMessage } from "@/src/lib/errors";
 import { conversationNotFoundMessage, studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { readStudyPartnerRequestBody } from "@/src/features/study-partner/server/message-request";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
+
+export const maxDuration = 300;
 
 const streamHeaders = {
   "content-type": "application/x-ndjson; charset=utf-8",
@@ -104,6 +106,7 @@ async function saveTurn(input: {
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   const auth = await requireApiUser(request, { mode: "json" });
 
   if (!auth.ok) {
@@ -171,6 +174,7 @@ export async function POST(request: NextRequest) {
       await acceptQuizOffer({
         user: appUser,
         supabase,
+        startedAt,
         messageId: body?.acceptQuizOffer,
         quotedCredits: body?.quotedCredits,
         replacedQuiz: body?.replacedQuiz,
@@ -272,11 +276,16 @@ export async function POST(request: NextRequest) {
       }
     }
   };
-  const isFirstTurn = !existingSession || existingSession.messages.length === 0;
+  // Named once, from the first message, and without asking an AI. The
+  // document's title or "New chat" is for a message with nothing to read.
+  const title = existingSession?.messages.length
+    ? existingSession.title
+    : buildSessionTitle(message) || attachedDocument?.title || "New chat";
   const turnFields = {
     userId: appUser.id,
     sessionId: existingSession?.id ?? null,
     surface,
+    title,
     message,
     document: attachedDocument,
   };
@@ -298,10 +307,8 @@ export async function POST(request: NextRequest) {
         attachedDocument,
         supabase,
       });
-      const title = isFirstTurn ? buildSessionTitle(message) : existingSession!.title;
       const { sessionId: savedSessionId, replyId } = await saveTurn({
         ...turnFields,
-        title,
         reply: { content, provider: null, model: null, degradedGrounding: false },
         withReplyId: offer !== null,
       });
@@ -365,7 +372,8 @@ export async function POST(request: NextRequest) {
 
   // Sized from what is actually about to be sent — the message, the history
   // window, and any attached document — none of which comes from the client
-  // as a number it could shrink.
+  // as a number it could shrink. A PDF read for this message counts at its
+  // real pages, so this can be more than the line under the box said.
   const estimate = estimateChatTurn({
     message,
     history,
@@ -379,8 +387,10 @@ export async function POST(request: NextRequest) {
     turn = await beginMeteredTurn({
       userId: appUser.id,
       timeZone: appUser.timeZone,
+      startedAt,
       feature: UsageFeature.CHAT,
       estimate,
+      storeChargedCredits: true,
       needsGemini: needsGemini(documentContext),
     });
   } catch (error) {
@@ -393,19 +403,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (isOutOfTime(error)) {
+      return finalizeResponse(NextResponse.json({ message: error.message }, { status: 503 }));
+    }
+
     throw error;
   }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       // The whole turn runs inside the metering context, so every provider
-      // call the chain makes — a fallback draft, its reformat pass, the
-      // title — is charged to this message rather than going unmetered.
+      // call the chain makes — a fallback draft, its reformat pass — is
+      // charged to this message rather than going unmetered.
       await turn.run(async () => {
         let fullText = "";
         let replyProvider: AiProvider = AiProvider.GEMINI;
         let replyModel: string = geminiChatModel;
         let degradedGrounding = false;
+        let waive = false;
 
         try {
           for await (const event of streamStudyPartnerReply({
@@ -439,20 +454,8 @@ export async function POST(request: NextRequest) {
             throw new Error("Study partner returned an empty reply.");
           }
 
-          // Named once from the opening exchange, like ChatGPT. Falls back to
-          // the trimmed first message so a naming failure cannot fail the send.
-          // Widget threads are never listed anywhere, so spending a provider
-          // call on naming one would be pure waste.
-          const sessionTitle = !isFirstTurn
-            ? existingSession!.title
-            : isWidget
-              ? buildSessionTitle(message)
-              : ((await generateChatTitle({ message, reply: fullText })) ??
-                buildSessionTitle(message));
-
           const { sessionId: targetSessionId } = await saveTurn({
             ...turnFields,
-            title: sessionTitle,
             reply: {
               content: fullText,
               provider: replyProvider,
@@ -467,25 +470,30 @@ export async function POST(request: NextRequest) {
             encodeLine({
               type: "done",
               sessionId: targetSessionId,
-              sessionTitle,
+              sessionTitle: title,
               documentId: attachedDocument?.id ?? null,
               documentTitle: attachedDocument?.title ?? null,
             }),
           );
         } catch (error) {
+          const fallback = "Study partner reply failed. Try again in a moment.";
+          // Out of time with nothing on screen is free. A reply that is partly
+          // there is charged like any interrupted one, and mustn't say it isn't.
+          const outOfTime = isOutOfTime(error);
+          waive = outOfTime && !fullText.trim();
           controller.enqueue(
             encodeLine({
               type: "error",
-              message: getErrorMessage(
+              message: outOfTime && !waive ? fallback : getErrorMessage(
                 error,
-                "Study partner reply failed. Try again in a moment.",
+                fallback,
                 "study-partner stream",
               ),
             }),
           );
         } finally {
           try {
-            const usage = await turn.settle();
+            const usage = await turn.settle({ waive });
 
             controller.enqueue(encodeLine({ type: "usage", usage }));
           } catch (error) {

@@ -4,7 +4,12 @@ import { Fragment, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useDocumentView } from "@/src/features/documents/ui/detail/document-view-context";
 import { DeleteDocumentDialog } from "@/src/features/documents/ui/detail/delete-document-dialog";
-import { RegenerateAllDialog } from "@/src/features/documents/ui/detail/regenerate-all-dialog";
+import {
+  RegenerateAllDialog,
+  RegenerateAllStatus,
+} from "@/src/features/documents/ui/detail/regenerate-all-dialog";
+import { useRegenerateAll } from "@/src/features/documents/ui/detail/use-regenerate-all";
+import type { RegeneratePrices } from "@/src/features/documents/domain/regenerate";
 import type { PrimaryAction } from "@/src/features/documents/domain/library";
 import { buttonVariants } from "@/src/ui/button";
 import { Menu, MenuItem, MenuLinkItem, MenuSeparator } from "@/src/ui/menu";
@@ -34,8 +39,8 @@ type DocumentDetailHeaderProps = {
   exportHref: string;
   /** What "Regenerate everything" would rewrite; empty means nothing exists yet. */
   regenerateTargets: string[];
-  /** The most rewriting all of it can cost. */
-  regeneratePrice: number;
+  /** The most rewriting each part can cost. The student is shown the sum. */
+  regeneratePrices: RegeneratePrices;
   summaryEdited: boolean;
   summaryCount: number;
   flashcardCount: number;
@@ -56,7 +61,7 @@ export function DocumentDetailHeader({
   fileUrl,
   exportHref,
   regenerateTargets,
-  regeneratePrice,
+  regeneratePrices,
   summaryEdited,
   summaryCount,
   flashcardCount,
@@ -66,8 +71,9 @@ export function DocumentDetailHeader({
 }: DocumentDetailHeaderProps) {
   const { setView } = useDocumentView();
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [regenerateOpen, setRegenerateOpen] = useState(false);
-  const canRegenerate = regenerateTargets.length > 0;
+  // Here, not in the dialog, so that closing the dialog doesn't end it.
+  const regenerate = useRegenerateAll(documentId, regeneratePrices);
+  const canRegenerate = regenerateTargets.length > 0 || regenerate.running;
   const crumb = "touch-target rounded-row text-faint hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
@@ -124,7 +130,7 @@ export function DocumentDetailHeader({
               </MenuLinkItem>
             ) : null}
             {canRegenerate ? (
-              <MenuItem onSelect={() => setRegenerateOpen(true)}>
+              <MenuItem onSelect={regenerate.show}>
                 <RefreshIcon className="size-4" />
                 Regenerate everything
               </MenuItem>
@@ -176,14 +182,8 @@ export function DocumentDetailHeader({
         researchUseCount={researchUseCount}
       />
 
-      <RegenerateAllDialog
-        open={regenerateOpen}
-        onClose={() => setRegenerateOpen(false)}
-        documentId={documentId}
-        targets={regenerateTargets}
-        summaryEdited={summaryEdited}
-        price={regeneratePrice}
-      />
+      <RegenerateAllStatus run={regenerate} />
+      <RegenerateAllDialog run={regenerate} targets={regenerateTargets} summaryEdited={summaryEdited} />
     </header>
   );
 }

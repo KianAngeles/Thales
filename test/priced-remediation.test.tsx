@@ -47,6 +47,7 @@ vi.mock("@/src/features/settings/server/read", () => ({
     defaultQuizMode: "standard", defaultQuizLength: "all", shuffleQuestions: false, revealAnswers: false,
   }),
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: vi.fn(),
   openPeriod: async () => ({ id: "period", geminiRequests: 0, geminiRequestAllowance: 18 }),

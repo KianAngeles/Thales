@@ -7,7 +7,8 @@ import type { UsageEstimate } from "@/src/features/usage/domain/credits";
 import { createDatabase } from "./support/database";
 import { makePdf } from "./support/pdf";
 
-// The line under the chat box against the hold the real routes take. The
+// The line under the chat box against the hold the real routes take. It is a
+// guide: a first message that counts a PDF's pages can hold more. The
 // loaders, the prompts, the estimates and the schema are real; sign-in, file
 // storage and the meter are faked, and no AI is asked.
 
@@ -29,12 +30,11 @@ vi.mock("@/src/server/auth/session", () => ({
   requireOnboardedAppUser: async () => user,
 }));
 vi.mock("@/src/server/guards/rate-limit", () => ({ checkRateLimit: async () => ({ ok: true }), rateLimits: {}, retryAfterSeconds: () => 1 }));
+const supabase = { storage: { from: () => ({ download: async () => (mocks.pdf ? { data: new Blob([mocks.pdf]), error: null } : { data: null, error: new Error("missing") }) }) } };
 vi.mock("@/src/server/guards/require-api-user", () => ({
-  requireApiUser: async () => ({
-    ok: true, appUser: user, finalizeResponse: (response: Response) => response,
-    supabase: { storage: { from: () => ({ download: async () => (mocks.pdf ? { data: new Blob([mocks.pdf]), error: null } : { data: null, error: new Error("missing") }) }) } },
-  }),
+  requireApiUser: async () => ({ ok: true, appUser: user, finalizeResponse: (response: Response) => response, supabase }),
 }));
+vi.mock("@/src/lib/supabase/server", () => ({ createServerSupabaseClient: async () => supabase }));
 vi.mock("@/src/lib/ai/gemini/client", async (original) => ({
   ...await original<typeof import("@/src/lib/ai/gemini/client")>(), isGeminiConfigured: () => mocks.gemini,
 }));
@@ -43,11 +43,11 @@ vi.mock("@/src/lib/ai/providers/index", async (original) => ({
   getGroqProvider: () => (mocks.groq ? { id: "GROQ", label: "Groq", maxRequestTokens: 8_000 } : null),
   getOpenRouterProvider: () => null,
 }));
-vi.mock("@/src/features/usage/server/period", async (original) => ({
-  ...await original<typeof import("@/src/features/usage/server/period")>(), isGeminiUsedUp: async () => { if (mocks.geminiUsedUp === null) throw new Error("no answer"); return mocks.geminiUsedUp; },
+vi.mock("@/src/features/usage/server/gemini-day", async (original) => ({
+  ...await original<typeof import("@/src/features/usage/server/gemini-day")>(), isGeminiUsedUp: async () => { if (mocks.geminiUsedUp === null) throw new Error("no answer"); return mocks.geminiUsedUp; },
 }));
 vi.mock("@/src/features/usage/server/meter", async (original) => ({
-  ...await original<typeof import("@/src/features/usage/server/meter")>(), beginMeteredTurn: mocks.held,
+  ...await original<typeof import("@/src/features/usage/server/meter")>(), beginMeteredTurn: mocks.held, runMetered: mocks.held,
 }));
 
 let db: PGlite;
@@ -66,6 +66,7 @@ beforeAll(async () => {
   // test may run, and a test cut off half way changes the mocks of the next.
   await import("@/app/api/study-partner/messages/route");
   await import("@/app/api/study-partner/widget/route");
+  await import("@/src/features/study-partner/actions/study-partner");
   await import("@/app/api/research/messages/route");
   await import("@/app/(app)/study-partner/page");
   await import("@/app/(app)/documents/[documentId]/page");
@@ -128,6 +129,14 @@ describe("Study Partner", () => {
       mocks.pdf = new Uint8Array(900_001);
       return { ...pdf, fileSizeBytes: 900_001, extractedText: "short", extractionStatus: "READY" };
     },
+    "a big scan whose pages were counted": () => {
+      mocks.pdf = new Uint8Array(900_001);
+      return { ...pdf, fileSizeBytes: 900_001, extractionStatus: "INSUFFICIENT", pageCount: 3 };
+    },
+    "a small file with many counted pages": () => {
+      mocks.pdf = new Uint8Array(900_001);
+      return { ...pdf, fileSizeBytes: 900_001, extractedText: "short", extractionStatus: "READY", pageCount: 141 };
+    },
   };
 
   async function addDocument({ summaryText, ...data }: Case, userId = "sam", id = "doc") {
@@ -156,15 +165,45 @@ describe("Study Partner", () => {
   });
 
   it("counts the most a PDF nobody has read yet can add, since the first message reads it", async () => {
-    mocks.pdf = makePdf({ text: "sleep and memory ".repeat(5), pages: 120 });
+    // At more pages than this, the pages count for more than any text.
+    mocks.pdf = makePdf({ text: "sleep and memory ".repeat(20), pages: 38 });
     await addDocument({ ...pdf, fileSizeBytes: mocks.pdf.length });
     const { listDocumentAttachmentOptionsForCurrentUser } = await import("@/src/features/study-partner/server/sessions");
     const { chatMessagePrice } = await import("@/src/features/usage/domain/chat-message-price");
     const [listed] = await listDocumentAttachmentOptionsForCurrentUser();
     const held = await hold("study-partner", { message: worst, documentId: "doc" });
 
-    expect((await prisma.document.findUniqueOrThrow({ where: { id: "doc" } })).extractedText!.length).toBeGreaterThan(8_000);
+    expect((await prisma.document.findUniqueOrThrow({ where: { id: "doc" } })).extractedText!.length).toBeGreaterThan(4_000);
     expect(held!.credits).toBeLessThanOrEqual(chatMessagePrice({ provider: "GEMINI", historyChars: 0, document: listed!.chatSize! }));
+  });
+
+  it.each(["the streaming route", "the server action"])("holds a first message at the real pages, which reading the PDF for it counted: %s", async (way) => {
+    // 120 pages that its size makes look like one.
+    mocks.pdf = makePdf({ text: "sleep and memory ".repeat(5), pages: 120 });
+    await addDocument({ ...pdf, fileSizeBytes: 40_000 });
+    let held: UsageEstimate | null;
+    if (way === "the server action") {
+      const { sendStudyPartnerMessageAction } = await import("@/src/features/study-partner/actions/study-partner");
+      const form = new FormData();
+      form.set("message", worst);
+      form.set("documentId", "doc");
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      await sendStudyPartnerMessageAction({}, form).finally(() => logged.mockRestore());
+      held = mocks.held.mock.calls[0]?.[0].estimate ?? null;
+    } else {
+      held = await hold("study-partner", { message: worst, documentId: "doc" });
+    }
+    const { estimateSizedChatTurn } = await import("@/src/features/usage/domain/chat-message-price");
+    const { storedChatDocumentSize } = await import("@/src/features/usage/domain/estimates");
+    const row = await prisma.document.findUniqueOrThrow({ where: { id: "doc" } });
+    const at = (pageCount: number | null) => estimateSizedChatTurn({ provider: "GEMINI", message: worst, historyChars: 0, document: storedChatDocumentSize({
+      title: row.title.length, notes: 0, summary: 0, extractedText: row.extractedText!.length, extractionStatus: row.extractionStatus,
+      fileSizeBytes: row.fileSizeBytes, hasPdf: true, pageCount,
+    }) });
+
+    expect(row.pageCount).toBe(120);
+    expect(held).toEqual(at(120));
+    expect(held!.credits).toBeGreaterThan(at(null).credits);
   });
 
   it("never loads a document's text to size it, and lists nothing when signed out", async () => {
@@ -214,6 +253,20 @@ describe("Study Partner", () => {
     expect(messagePricing.navigationChars).toBeGreaterThan(1_000);
     expect(estimateSizedChatTurn({ message: worst, historyChars, ...messagePricing }))
       .toEqual(await hold("study-partner", { message: worst, sessionId: "chat", documentId: documentId ?? "", surface: "WIDGET" }));
+  });
+
+  it("prices a counted PDF by its pages in the small window and beside the document, as the turn holds", async () => {
+    await addDocument(cases["a small file with many counted pages"]!());
+    const { default: DocumentPage } = await import("@/app/(app)/documents/[documentId]/page");
+    const page = JSON.stringify(await DocumentPage({ params: Promise.resolve({ documentId: "doc" }), searchParams: Promise.resolve({}) }), (key, value) => (key === "_owner" ? undefined : value));
+    const { estimateSizedChatTurn } = await import("@/src/features/usage/domain/chat-message-price");
+    const { messagePricing } = await smallWindow("doc");
+    const chars = "Sleep".length + 141 * 520 * 4;
+
+    expect(messagePricing.document).toEqual({ chars, hasPdf: true });
+    expect(page).toContain(JSON.stringify({ chars, hasPdf: true }));
+    expect(estimateSizedChatTurn({ message: worst, historyChars: 0, ...messagePricing }))
+      .toEqual(await hold("study-partner", { message: worst, documentId: "doc", surface: "WIDGET" }));
   });
 
   it("sends the small window nothing without an AI, or about another student's document", async () => {
@@ -276,6 +329,15 @@ describe("Study Partner", () => {
     const after = await page();
     expect(priced(after)).toEqual(await held());
     expect(priced(after).credits).toBeGreaterThan(priced(before).credits);
+
+    // A first message that counts the pages. The chat asks the page again after it.
+    mocks.pdf = makePdf({ text: "sleep and memory ".repeat(5), pages: 120 });
+    await prisma.document.update({ where: { id: "doc" }, data: { ...pdf, fileSizeBytes: 40_000, extractedText: null, extractionStatus: "PENDING" } });
+    const unread = await page();
+    await held();
+    const counted = await page();
+    expect(priced(counted)).toEqual(await held());
+    expect(priced(counted).credits).toBeGreaterThan(priced(unread).credits);
   });
 });
 

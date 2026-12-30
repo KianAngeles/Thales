@@ -11,6 +11,7 @@ import {
 import { geminiLimit } from "@/src/features/usage/server/gemini-limit";
 import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
 import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import {
   aiNotSetUp,
   failureDetailsOf,
@@ -53,8 +54,8 @@ import { findBareCitations } from "@/src/features/research/server/citation-valid
 // requests.** `generateSourceCardFromText` calls the cheap providers only, and
 // refuses rather than reaching for Gemini when none is configured. That looks
 // like a missing fallback and is the opposite: twelve papers read directly
-// would be two thirds of a student's daily Gemini budget, and flashcards would
-// stop working for the rest of the day. The card is marked
+// would be a fifth of a student's daily Gemini requests, taken from a day that
+// every student shares. The card is marked
 // `degradedGrounding` because it came from an extraction rather than the file,
 // which is honest and already has UI for it.
 //
@@ -519,7 +520,7 @@ export async function generateSourceCardFromText(
 
   if (providers.length === 0) {
     // Not a missing fallback. Gemini is configured or it is not, and either
-    // way an ordinary card must not spend one of eighteen daily requests —
+    // way an ordinary card must not spend one of the day's requests —
     // that is property 2, and the direct read is where a student chooses
     // otherwise, knowing the cost.
     throw aiNotSetUp("source-cards", "GROQ_API_KEY, or OPENROUTER_API_KEY with a model");
@@ -535,6 +536,7 @@ export async function generateSourceCardFromText(
       const attempt = await askForCard(provider, input, strict);
 
       if (!attempt.ok) {
+        if (isOutOfTime(attempt.error)) throw attempt.error;
         failures.push({ label: provider.label, error: attempt.error });
         continue;
       }
@@ -596,7 +598,7 @@ export async function generateSourceCardFromText(
  * Only for a source whose extraction came back unusable, because that is the
  * only case where the cheap path cannot work at all. One attempt, no retry: on
  * the text path a retry costs nothing scarce, and here it would cost a second
- * of eighteen daily requests — the resource this whole design exists to
+ * of the day's few requests — the resource this whole design exists to
  * protect.
  *
  * The action is responsible for having told the student this spends a Gemini
@@ -611,7 +613,8 @@ export async function generateSourceCardFromPdf(
     throw aiNotSetUp("source-cards", "GEMINI_API_KEY");
   }
 
-  const refuseGemini = geminiLimit();
+  // A scanned PDF, which may use the requests kept for those.
+  const refuseGemini = geminiLimit(true);
 
   if (refuseGemini) {
     return refuseGemini();
@@ -629,12 +632,15 @@ export async function generateSourceCardFromPdf(
     { strict: false },
   );
 
+  let model = geminiResearchModel;
+
   const verdict = acceptCard(
     await generateGeminiResearchJson({
       prompt,
       schema: CARD_SCHEMA,
       temperature: 0.2,
       file: input.file,
+      onAnswer: (answeredBy) => { model = answeredBy; },
     }).catch((error: unknown) => {
       // Only Gemini can do this, so its failure is every AI failing.
       const failures = [{ label: "Gemini", error }];
@@ -665,7 +671,7 @@ export async function generateSourceCardFromPdf(
       skippedParts: null,
     },
     provider: AiProvider.GEMINI,
-    model: geminiResearchModel,
+    model,
     // Gemini read the file itself, so this card is not built from a
     // degraded extraction — it is the best reading available.
     degradedGrounding: false,

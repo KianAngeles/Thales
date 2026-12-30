@@ -7,8 +7,8 @@ import {
   getOpenRouterProvider,
   type OpenAiCompatibleProvider,
 } from "@/src/lib/ai/providers/index";
-import { geminiResearchModel, isGeminiConfigured } from "@/src/lib/ai/gemini/client";
-import { generateGeminiResearchJson } from "@/src/lib/ai/gemini/research";
+import { isGeminiConfigured } from "@/src/lib/ai/gemini/client";
+import { geminiResearchAttempt } from "@/src/lib/ai/gemini/research-attempt";
 import { attemptsForTurn } from "@/src/lib/ai/turn-attempts";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
 import {
@@ -24,6 +24,7 @@ import {
   type QuestionCoachResult,
 } from "@/src/features/research/domain/question";
 import { findBareCitations } from "@/src/features/research/server/citation-validation";
+import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { aiNotSetUp, logProviderFailures, providerChainError, type ProviderFailure } from "@/src/lib/ai/provider-errors";
 
 // The question coach: one ADVICE-level call, no document, no sources.
@@ -170,20 +171,13 @@ function buildAttempts(): Attempt[] {
   // Gemini as their preferred provider, which reads as a bug rather than a
   // budget decision.
   if (isGeminiConfigured()) {
-    attempts.push({
-      provider: AiProvider.GEMINI,
-      label: "Gemini",
-      model: geminiResearchModel,
-      run: (prompt) =>
-        generateGeminiResearchJson({
-          prompt,
-          schema: COACH_SCHEMA,
-          temperature: 0.5,
-          // The ceiling the hold priced (#101). Without it Gemini answers up
-          // to its model default, well past what was reserved.
-          maxOutputTokens: COACH_MAX_OUTPUT_TOKENS,
-        }),
-    });
+    attempts.push(geminiResearchAttempt({
+      schema: COACH_SCHEMA,
+      temperature: 0.5,
+      // The ceiling the hold priced (#101). Without it Gemini answers up
+      // to its model default, well past what was reserved.
+      maxOutputTokens: COACH_MAX_OUTPUT_TOKENS,
+    }));
   }
 
   for (const provider of [getGroqProvider(), getOpenRouterProvider()].filter(
@@ -238,6 +232,7 @@ export async function runQuestionCoach(
       try {
         raw = await attempt.run(prompt);
       } catch (error) {
+        if (isOutOfTime(error)) throw error;
         failures.push({ label: attempt.label, error });
         continue;
       }

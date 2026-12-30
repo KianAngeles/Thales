@@ -42,6 +42,7 @@ vi.mock("@/src/features/settings/server/read", () => ({
   readPreferences: async () => ({ preferredProvider: "GEMINI" }),
   readPreferencesForCurrentUser: async () => ({}),
 }));
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: vi.fn(),
   openPeriod: async () => ({ id: "period", geminiRequests: 0, geminiRequestAllowance: 18 }),
@@ -87,7 +88,7 @@ const words = (count: number) => Array.from({ length: count }, (_, index) => `wo
 const note = {
   id: "doc", title: "Biology", content: words(2_000), sourceType: "TEXT", ingestionStatus: "READY",
   storageBucket: null as string | null, storagePath: null as string | null,
-  originalFileName: null as string | null, fileMimeType: null as string | null, fileSizeBytes: null as number | null,
+  originalFileName: null as string | null, fileMimeType: null as string | null, fileSizeBytes: null as number | null, pageCount: null as number | null,
   extractedText: null as string | null, extractionStatus: DocumentExtractionStatus.PENDING as DocumentExtractionStatus,
   createdAt: at, updatedAt: at, collectionId: null, collection: null,
   summary: null as { id: string; content: string; model: string; generationCount: number } | null,
@@ -104,7 +105,8 @@ const pdf: Row = {
 const scan: Row = {
   ...pdf, content: "", extractedText: null, extractionStatus: DocumentExtractionStatus.INSUFFICIENT, summary: null,
 };
-const sources: Array<[string, Row]> = [["notes only", note], ["a readable PDF", pdf], ["a scanned PDF", scan]];
+const sources: Array<[string, Row]> = [["notes only", note], ["a readable PDF", pdf], ["a scanned PDF", scan],
+  ["a PDF whose pages were counted", { ...pdf, pageCount: 141 }], ["a scan whose pages were counted", { ...scan, pageCount: 2 }]];
 
 const contextOf = (row: Row) => buildDocumentGroundingContext(row, supabase);
 const priceOf = async (row: Row) => estimateSummary(studySourceSize([await contextOf(row)])).credits;
@@ -217,6 +219,31 @@ describe("pressing it", () => {
     expect((await press(note, String(price))).url).toContain("notice=summary-generated");
     expect((await press(note, "999999")).url).toContain("notice=summary-generated");
     expect(mocks.reserve.mock.calls.map(([input]) => input.estimatedCredits)).toEqual([price, price]);
+  });
+
+  it("asks again when the pages were counted after the price was shown and it costs more now", async () => {
+    await show(scan);
+    const before = await priceOf(scan);
+    const counted = { ...scan, pageCount: 40 };
+    mocks.findDocument.mockResolvedValue(counted);
+    await act(async () => { fireEvent.click(button()); });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(CHANGED);
+    expect(await priceOf(counted)).toBeGreaterThan(before);
+    expect(button().textContent).toBe(label("Generate summary", await priceOf(counted)));
+    expectNothingRan();
+  });
+
+  it("takes the lower price when the count makes it cheaper, whatever was shown", async () => {
+    const shown = await priceOf({ ...scan, pageCount: 40 });
+    const counted = { ...scan, pageCount: 2 };
+    inputTokens = 900_000;
+    await press(counted, String(shown));
+
+    const price = await priceOf(counted);
+    expect(price).toBeLessThan(shown);
+    expect(mocks.reserve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ estimatedCredits: price }));
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chargedCredits: price }));
   });
 
   it("never charges more than the price", async () => {

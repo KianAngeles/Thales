@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
-import { ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client";
+import { ChatMessageRole, ChatSessionMode, ChatSessionSurface, type Prisma } from "@prisma/client";
 import {
   getDocumentStudyState,
   type DocumentStudyStateInput,
@@ -248,6 +248,18 @@ async function toThreadWithOffers<
     .map((message) => ({ ...message, quizOffer: offers.get(message.id) ?? null }));
 }
 
+const REPLY_SEARCH_CHARS = 8_000;
+
+/**
+ * What the sidebar's search gets of a chat's last message, sent with every page.
+ * A student's own message is whole: it is 24 KB at most. A reply is cut, since a
+ * saved list of papers can be very long, so a word late in a long reply isn't
+ * found. Never cut inside a character.
+ */
+function searchableText({ role, content }: { role: ChatMessageRole; content: string }) {
+  return role === ChatMessageRole.USER ? content : content.slice(0, REPLY_SEARCH_CHARS).replace(/[\uD800-\uDBFF]$/, "");
+}
+
 export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
   // Signed-out visitors browse this surface read-only, so it returns
   // empty rather than redirecting.
@@ -257,7 +269,7 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
     return [];
   }
 
-  return prisma.chatSession.findMany({
+  const sessions = await prisma.chatSession.findMany({
     where: {
       userId: appUser.id,
       // Widget threads are throwaway questions with a one-day life; they
@@ -269,6 +281,11 @@ export const listStudyPartnerSessionsForCurrentUser = cache(async () => {
     take: 50,
     select: chatSessionListSelect,
   });
+
+  return sessions.map((session) => ({
+    ...session,
+    messages: session.messages.map((message) => ({ ...message, content: searchableText(message) })),
+  }));
 });
 
 export const widgetSessionLifetimeMs = 24 * 60 * 60 * 1000;

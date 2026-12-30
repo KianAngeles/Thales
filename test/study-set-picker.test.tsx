@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   quiz: vi.fn(),
   collectionQuiz: vi.fn(),
   quoteCollection: vi.fn(),
-  regenerateAll: vi.fn(),
 }));
 
 vi.mock("@/src/features/flashcards/actions/flashcards", () => ({
@@ -25,11 +24,7 @@ vi.mock("@/src/features/quizzes/actions/generate", () => ({
   generateCollectionQuizAction: mocks.collectionQuiz,
   quoteCollectionQuizAction: mocks.quoteCollection,
 }));
-vi.mock("@/src/features/documents/actions/regenerate", () => ({
-  regenerateAllAction: mocks.regenerateAll,
-}));
 
-import { RegenerateAllDialog } from "@/src/features/documents/ui/detail/regenerate-all-dialog";
 import { GenerateCollectionQuizForm } from "@/src/features/documents/ui/generate-collection-quiz-form";
 import { GenerateFlashcardsForm } from "@/src/features/documents/ui/generate-flashcards-form";
 import { GenerateQuizForm } from "@/src/features/documents/ui/generate-quiz-form";
@@ -431,45 +426,5 @@ describe("a collection quiz", () => {
 
     expect(button("Generate collection quiz").disabled).toBe(true);
     expect(screen.getByText("Needs at least 2 documents to quiz across.")).toBeTruthy();
-  });
-});
-
-describe("regenerate everything", () => {
-  const element = (open = true, onClose = () => {}) => (
-    <RegenerateAllDialog
-      open={open}
-      onClose={onClose}
-      documentId="doc"
-      targets={["the summary", "8 flashcards"]}
-      summaryEdited={false}
-      price={1_290}
-    />
-  );
-
-  it("shows the total and submits it, then the new one after a refusal", async () => {
-    mocks.regenerateAll
-      .mockResolvedValueOnce({ message: CHANGED, quote: 1_400 })
-      .mockResolvedValueOnce({ message: CHANGED, quote: 1_500 });
-    render(element());
-    press("Regenerate everything · up to 1,290 credits");
-    expect((await screen.findByRole("alert")).textContent).toBe(CHANGED);
-    press("Regenerate everything · up to 1,400 credits");
-    await screen.findByRole("button", { name: "Regenerate everything · up to 1,500 credits" });
-
-    expect(posted(mocks.regenerateAll)).toEqual([
-      { documentId: "doc", quotedCredits: "1290" },
-      { documentId: "doc", quotedCredits: "1400" },
-    ]);
-  });
-
-  it("keeps the result of a request whose dialog was closed", async () => {
-    const finish = running(mocks.regenerateAll);
-    const { rerender } = render(element());
-    press(/^Regenerate everything/);
-    await waitFor(() => expect(button("Regenerating...").disabled).toBe(true));
-    rerender(element(false));
-    await finish({ message: "Regeneration failed." });
-
-    expect(screen.getByRole("alert").textContent).toBe("Regeneration failed.");
   });
 });

@@ -22,6 +22,7 @@ import {
   sidebarMenuItems,
   SidebarTooltip,
 } from "@/src/ui/layout/sidebar-controls";
+import { trackAction } from "@/src/ui/app/pending-actions";
 import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
 import {
   deleteStudyPartnerSessionAction,
@@ -594,7 +595,7 @@ export function AppSidebar({
     setTitleOverrides((prev) => ({ ...prev, [chat.id]: trimmed }));
 
     startTransition(async () => {
-      const result = await renameStudyPartnerSessionAction(chat.id, trimmed);
+      const result = await trackAction(renameStudyPartnerSessionAction(chat.id, trimmed));
       if (!result.success) {
         setTitleOverrides((prev) => {
           const next = { ...prev };
@@ -612,7 +613,7 @@ export function AppSidebar({
     setPinnedOverrides((prev) => ({ ...prev, [chat.id]: nextPinned }));
 
     startTransition(async () => {
-      const result = await toggleStudyPartnerSessionPinAction(chat.id, nextPinned);
+      const result = await trackAction(toggleStudyPartnerSessionPinAction(chat.id, nextPinned));
       if (!result.success) {
         setPinnedOverrides((prev) => {
           const next = { ...prev };
@@ -640,7 +641,7 @@ export function AppSidebar({
     setDeletedIds((prev) => new Set(prev).add(chat.id));
 
     startTransition(async () => {
-      const result = await deleteStudyPartnerSessionAction(chat.id);
+      const result = await trackAction(deleteStudyPartnerSessionAction(chat.id));
       if (!result.success) {
         setDeletedIds((prev) => {
           const next = new Set(prev);

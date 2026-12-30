@@ -32,7 +32,7 @@ The product's differentiating mechanism is source-grounded honesty under real-wo
 ## Capabilities and Constraints
 
 - Auth via Supabase Auth; protected app shell gated behind sign-in, with a server-enforced onboarding step for incomplete accounts.
-- AI generation and chat depend on a three-provider fallback chain; Gemini's free tier (~20 requests/day) is the primary and only provider that can read a PDF directly (multimodal), so the fallback chain is a functional necessity, not a nice-to-have.
+- AI generation and chat depend on a three-provider fallback chain; Gemini's free tier (500 requests/day, shared by every student) is the primary and only provider that can read a PDF directly (multimodal), so the fallback chain is a functional necessity, not a nice-to-have.
 - Explicitly excluded from MVP scope: real-time collaboration, shared/multi-user classrooms, billing/subscriptions, a native mobile app, and an advanced analytics/spaced-repetition engine beyond the SM-2 implementation already shipped.
 - No formal accessibility standard is targeted (no WCAG certification requirement) — good practice (contrast, keyboard access, semantic HTML) applies as general engineering hygiene, not a compliance target.
 - "Thales" is the current project name/codename; treat it as descriptive, not a binding brand identity — future naming or identity decisions are open.

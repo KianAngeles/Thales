@@ -2,7 +2,7 @@ import { AiProvider, DocumentExtractionStatus, UsageFeature } from "@prisma/clie
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A student who has used all 18 of the day's Gemini requests. The gate used to
+// A day whose Gemini requests are all used up. The gate used to
 // refuse every AI request from then on, including the ones that only ever
 // needed text. The real meter, chain and Groq client run here; what is mocked
 // is the database, Gemini itself and the network.
@@ -13,12 +13,12 @@ const mocks = vi.hoisted(() => ({
   settle: vi.fn(),
   release: vi.fn(),
   snapshot: vi.fn(),
+  googleAi: vi.fn(),
   groq: vi.fn(),
   openRouter: vi.fn(),
   geminiChat: vi.fn(),
   geminiJson: vi.fn(),
   geminiSummary: vi.fn(),
-  geminiText: vi.fn(),
   preferences: vi.fn(),
   saveQuiz: vi.fn(),
   createSession: vi.fn(),
@@ -70,6 +70,7 @@ vi.mock("@/src/features/usage/server/period", () => ({
   releaseReservation: mocks.release,
   readUsageSnapshot: mocks.snapshot,
 }));
+vi.mock("@/src/features/usage/server/gemini-day", () => ({ readGoogleAi: mocks.googleAi }));
 vi.mock("@/src/lib/ai/gemini/client", () => ({
   isGeminiConfigured: () => true,
   geminiChatModel: "gemini-test",
@@ -77,7 +78,6 @@ vi.mock("@/src/lib/ai/gemini/client", () => ({
   geminiFlashcardModel: "gemini-test",
   geminiQuizModel: "gemini-test",
   geminiResearchModel: "gemini-test",
-  generateGeminiText: mocks.geminiText,
 }));
 vi.mock("@/src/lib/ai/gemini/chat", () => ({ streamGeminiStudyPartnerReply: mocks.geminiChat }));
 vi.mock("@/src/lib/ai/gemini/research", () => ({ generateGeminiResearchJson: mocks.geminiJson }));
@@ -90,13 +90,16 @@ vi.mock("@/src/lib/ai/providers/index", async (importActual) => ({
 
 import { POST } from "@/app/api/research/messages/route";
 import { generateSourceCardFromPdf } from "@/src/features/research/server/source-cards";
-import { generateChatTitle } from "@/src/features/study-partner/server/chain";
 import { createChatQuiz } from "@/src/features/study-partner/server/quiz";
+import { geminiTurn } from "@/src/features/usage/server/gemini-limit";
 import { runMetered } from "@/src/features/usage/server/meter";
 import type { AiDocumentContext } from "@/src/lib/ai/grounding/fallback";
 import { generateQuizWithFallback, generateSummaryWithFallback } from "@/src/lib/ai/pipelines/document-generation";
+import { GeminiLimitReached } from "@/src/lib/ai/provider-errors";
 
-const LIMIT_MESSAGE = /^You have used today's limit of 18 document AI requests\. It resets in /;
+const LIMIT_MESSAGE = /^Google's free AI is used up for today\. Try again after /;
+const SCANNED_MESSAGE = /^Google's free AI is used up for today\. Only it can read this scanned PDF\. Try again after /;
+const day = (left: number) => ({ used: 1, share: 5, left, leftForScans: left, opensAt: new Date(Date.now() + 3 * 3_600_000) });
 
 function provider(id: AiProvider, label: string) {
   return {
@@ -118,7 +121,7 @@ const scannedDocument = () => textDocument({
 });
 
 const metered = <T>(work: () => Promise<T>) => runMetered({
-  userId: "owner", timeZone: "UTC", feature: UsageFeature.SUMMARY,
+  userId: "owner", timeZone: "UTC", startedAt: Date.now(), feature: UsageFeature.SUMMARY,
   estimate: { credits: 5, inputTokens: 1, outputTokens: 1, complexityScore: 0 },
 }, work);
 
@@ -135,12 +138,13 @@ function ask() {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, "info").mockImplementation(() => {});
-  mocks.openPeriod.mockResolvedValue({ id: "period", geminiRequests: 18, geminiRequestAllowance: 18 });
+  mocks.openPeriod.mockResolvedValue({ id: "period" });
+  mocks.googleAi.mockResolvedValue(day(0));
   mocks.reserve.mockResolvedValue({ id: "entry" });
   mocks.settle.mockResolvedValue(true);
   mocks.release.mockResolvedValue(true);
   mocks.snapshot.mockResolvedValue({
-    remainingCredits: 900, allowanceCredits: 1000, geminiRequests: 18, geminiRequestAllowance: 18,
+    remainingCredits: 900, allowanceCredits: 1000,
     resetsAt: new Date(Date.now() + 3 * 3_600_000).toISOString(),
   });
   mocks.groq.mockReturnValue(provider(AiProvider.GROQ, "Groq"));
@@ -164,7 +168,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
-describe("research chat at 18 of 18 Gemini requests", () => {
+describe("research chat once the day's Gemini requests are used up", () => {
   it("answers with Groq and charges the reply as usual", async () => {
     const response = await ask();
     const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
@@ -209,17 +213,10 @@ describe("research chat at 18 of 18 Gemini requests", () => {
   });
 
   it("still uses Gemini on the last request of the day", async () => {
-    mocks.openPeriod.mockResolvedValue({ id: "period", geminiRequests: 17, geminiRequestAllowance: 18 });
+    mocks.googleAi.mockResolvedValue(day(1));
     expect(await (await ask()).text()).toContain('"provider":"GEMINI"');
   });
 
-  it("does not name a chat with Gemini", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.groq.mockReturnValue(null);
-    mocks.openRouter.mockReturnValue(null);
-    await metered(() => generateChatTitle({ message: "Q", reply: "A" }));
-    expect(mocks.geminiText).not.toHaveBeenCalled();
-  });
 });
 
 describe("research chat when every AI fails", () => {
@@ -230,6 +227,21 @@ describe("research chat when every AI fails", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.openRouter.mockReturnValue(null);
+  });
+
+  it("says Google's day is used up when that is why the only AI there is stopped, and charges nothing", async () => {
+    mocks.googleAi.mockResolvedValue(day(1));
+    mocks.groq.mockReturnValue(null);
+    // The last request went to someone else after this turn began.
+    mocks.geminiChat.mockImplementation(async function* () {
+      const opensAt = new Date(Date.now() + 3 * 3_600_000);
+      throw new GeminiLimitReached(opensAt, await geminiTurn()!.limitError({ reason: "day", opensAt }, false));
+    });
+    expect(await errorShown()).toMatch(LIMIT_MESSAGE);
+    expect(JSON.stringify(mocks.createSession.mock.calls[0])).toContain("What happens to sleep?");
+    expect(mocks.createMessage).not.toHaveBeenCalled();
+    expect(mocks.release).toHaveBeenCalledOnce();
+    expect(mocks.settle).not.toHaveBeenCalled();
   });
 
   it("says when to come back", async () => {
@@ -257,7 +269,7 @@ describe("research chat when every AI fails", () => {
   });
 });
 
-describe("documents at 18 of 18 Gemini requests", () => {
+describe("documents once the day's Gemini requests are used up", () => {
   it("summarises a document that has text with Groq", async () => {
     const { value } = await metered(() => generateSummaryWithFallback(textDocument()));
     expect(value.provider).toBe("GROQ");
@@ -265,7 +277,7 @@ describe("documents at 18 of 18 Gemini requests", () => {
   });
 
   it("refuses a scanned PDF with the limit message and charges nothing", async () => {
-    await expect(metered(() => generateSummaryWithFallback(scannedDocument()))).rejects.toThrow(LIMIT_MESSAGE);
+    await expect(metered(() => generateSummaryWithFallback(scannedDocument()))).rejects.toThrow(SCANNED_MESSAGE);
     expect(mocks.geminiSummary).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(mocks.release).toHaveBeenCalledOnce();
@@ -274,7 +286,7 @@ describe("documents at 18 of 18 Gemini requests", () => {
 
   it("never rewrites a scanned PDF's saved summary from that summary", async () => {
     const summarised = { ...scannedDocument(), summary: "What Gemini read in the PDF." };
-    await expect(metered(() => generateSummaryWithFallback(summarised))).rejects.toThrow(LIMIT_MESSAGE);
+    await expect(metered(() => generateSummaryWithFallback(summarised))).rejects.toThrow(SCANNED_MESSAGE);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -283,8 +295,8 @@ describe("documents at 18 of 18 Gemini requests", () => {
     await expect(metered(() => createChatQuiz({
       userId: "owner", document: { id: "doc" } as never, intent: {} as never, supabase: {} as never,
       offer: { messageId: "offer", content: "" }, warnedVersion: undefined, count: 10,
-    }))).rejects.toThrow(LIMIT_MESSAGE);
-    // Nothing spent, so the hold goes back and no chat title is paid for.
+    }))).rejects.toThrow(SCANNED_MESSAGE);
+    // Nothing spent, so the hold goes back.
     expect(mocks.release).toHaveBeenCalledOnce();
   });
 
@@ -292,7 +304,7 @@ describe("documents at 18 of 18 Gemini requests", () => {
     await expect(metered(() => generateSourceCardFromPdf({
       title: "Scan", extractedText: "", extractionStatus: DocumentExtractionStatus.INSUFFICIENT,
       researchQuestion: null, field: null, file: { mimeType: "application/pdf", dataBase64: "JVBERi0=" },
-    }))).rejects.toThrow(LIMIT_MESSAGE);
+    }))).rejects.toThrow(SCANNED_MESSAGE);
     expect(mocks.geminiJson).not.toHaveBeenCalled();
     expect(mocks.release).toHaveBeenCalledOnce();
   });

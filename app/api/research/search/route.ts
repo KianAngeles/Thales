@@ -11,6 +11,8 @@ import { issueScholarTicket } from "@/src/features/research/server/scholar/impor
 import { canStoreScholarPdf } from "@/src/features/research/domain/scholar-pdf";
 import { scholarSearchLengths, type ScholarResult } from "@/src/features/research/domain/scholar";
 
+export const maxDuration = 300;
+
 const doiSchema = z.object({
   intent: z.literal("identifier"),
   projectId: z.string().min(1).max(80).optional(),

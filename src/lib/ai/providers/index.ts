@@ -4,6 +4,7 @@ import { ChatStreamInterrupted } from "@/src/lib/ai/chat-stream-interruption";
 import { env } from "@/src/lib/config/env";
 import { openRouterModels } from "@/src/lib/ai/providers/openrouter-models";
 import { publicEnv } from "@/src/lib/config/public-env";
+import { isOutOfTime, requestSignal } from "@/src/lib/ai/job-deadline";
 
 import { AiProvider } from "@prisma/client";
 import { recordProviderUsage } from "@/src/features/usage/server/meter";
@@ -167,7 +168,8 @@ type ProviderErrorPayload = {
 async function readErrorPayload(response: Response) {
   try {
     return (await response.json()) as ProviderErrorPayload | null;
-  } catch {
+  } catch (error) {
+    if (isOutOfTime(error)) throw error;
     return null;
   }
 }
@@ -249,7 +251,7 @@ export async function completeChat(
       maxTokens: options.maxTokens ?? 2048,
       stream: false,
     }),
-    signal: AbortSignal.timeout(requestTimeoutMs),
+    signal: requestSignal(requestTimeoutMs),
   });
 
   if (!response.ok) {
@@ -376,7 +378,7 @@ export async function completeStructured(
       },
       ...provider.extraBody,
     }),
-    signal: AbortSignal.timeout(options.timeoutMs ?? requestTimeoutMs),
+    signal: requestSignal(options.timeoutMs ?? requestTimeoutMs),
   });
 
   if (!response.ok) {
@@ -431,7 +433,7 @@ export async function* streamChat(
       maxTokens: options.maxTokens ?? 2048,
       stream: true,
     }),
-    signal: AbortSignal.timeout(requestTimeoutMs),
+    signal: requestSignal(requestTimeoutMs),
   });
 
   if (!response.ok) {

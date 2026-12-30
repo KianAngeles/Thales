@@ -82,6 +82,7 @@ import {
   planMissingCardsAction,
   type NextCardResult,
 } from "@/src/features/research/actions/source-cards";
+import { JobOutOfTimeError } from "@/src/lib/ai/job-deadline";
 import { MAX_BATCH_WAIT_SECONDS } from "@/src/features/research/domain/limits";
 import {
   MAX_WAITS_PER_SOURCE,
@@ -391,6 +392,29 @@ describe("what a step tells the page to do after a refusal", () => {
 
     expect(await nextCard("p1")).not.toHaveProperty("reason");
   });
+});
+
+it("lists a paper that ran out of time as skipped, with the reason, and goes on with the rest", async () => {
+  const written: string[] = [];
+  mocks.saveSourceCard.mockImplementation(async (_user: string, id: string) => { written.push(id); return "saved"; });
+  mocks.listSourcesNeedingCards.mockImplementation(async () =>
+    ["s1", "s2", "s3"].filter((id) => !written.includes(id)).map(pendingSource));
+  mocks.generateSourceCardFromText.mockImplementation(async ({ title }: { title: string }) => {
+    if (title === "Paper s2") throw new JobOutOfTimeError({ sent: true });
+    return run;
+  });
+
+  const result = await runCardBatch({
+    generateNext: (skip) => nextCard("p1", skip),
+    sleep: async () => undefined, onProgress: () => undefined, shouldStop: () => false,
+  });
+
+  expect(written).toEqual(["s1", "s3"]);
+  expect(result).toMatchObject({ phase: "finished", completed: 2, skipped: [{
+    title: "Paper s2",
+    message: "That took too long, so it was stopped. You weren't charged. Try again in a moment.",
+  }] });
+  expect(result.stoppedReason).toBeUndefined();
 });
 
 describe("the batch loop", () => {

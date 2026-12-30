@@ -63,6 +63,7 @@ export async function fillAiDetailsAction(
   _prevState: AiDetailsState,
   formData: FormData,
 ): Promise<AiDetailsState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
   const sourceIds = cleanIds(formData.getAll("sourceId"));
@@ -77,6 +78,7 @@ export async function fillAiDetailsAction(
   const result = await fillAiDetails({
     userId: appUser.id,
     timeZone: appUser.timeZone,
+    startedAt,
     projectId,
     sourceIds,
     quotedCredits: formData.get("quotedCredits"),

@@ -22,7 +22,7 @@ import { ViewButton } from "@/src/features/documents/ui/detail/view-link";
 import { withShortSetLine } from "@/src/features/documents/domain/study-set-size";
 import {
   estimateSummary,
-  regenerateAllPrice,
+  regeneratePrices,
   storedChatDocumentSize,
   storedSourceSize,
   studySetPrices,
@@ -117,6 +117,7 @@ export default async function DocumentDetailPage(props: {
     summary: summary?.content ?? null,
     extractedText: document.extractedText,
     extractionStatus: document.extractionStatus,
+    pageCount: document.pageCount,
     fileSizeBytes: document.fileSizeBytes,
     hasPdf: Boolean(document.storageBucket && document.storagePath),
   });
@@ -127,6 +128,7 @@ export default async function DocumentDetailPage(props: {
     summary: summary?.content.length ?? 0,
     extractedText: document.extractedText?.length ?? 0,
     extractionStatus: document.extractionStatus,
+    pageCount: document.pageCount,
     fileSizeBytes: document.fileSizeBytes,
     hasPdf: Boolean(document.storageBucket && document.storagePath),
   });
@@ -227,7 +229,18 @@ export default async function DocumentDetailPage(props: {
       <p className="text-meta text-faint">
         Generation reads {hasSource ? "the PDF and anything you add here" : "these notes"}.
       </p>
-      <UpdateDocumentForm document={document} collections={collections} />
+      {/* Named fields only: the row also holds the PDF's text, the summary and the cards. */}
+      <UpdateDocumentForm
+        document={{
+          id: document.id,
+          title: document.title,
+          content: document.content,
+          storagePath: document.storagePath,
+          originalFileName: document.originalFileName,
+          collectionId: document.collectionId,
+        }}
+        collections={collections}
+      />
     </section>
   );
 
@@ -250,7 +263,7 @@ export default async function DocumentDetailPage(props: {
             fileUrl={fileUrl}
             exportHref={`/api/documents/${document.id}/export`}
             regenerateTargets={regenerateTargets}
-            regeneratePrice={regenerateAllPrice(sourceSize, {
+            regeneratePrices={regeneratePrices(sourceSize, {
               summary: Boolean(summary),
               flashcards: cardCount,
               quiz: questionCount,

@@ -6,8 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // thesis missing from the file they downloaded to keep it — which is silent,
 // and only discovered when they need the copy.
 //
-// `buildExport` is module-private, so this drives it through the route the way
-// a browser does.
+// What is exported is private to the route, so this drives it the way a browser
+// does. The rows are doubles here; test/exports-in-pieces.test.ts compares the
+// whole file with the old one on the real schema.
 
 const mocks = vi.hoisted(() => {
   const findMany = vi.fn();
@@ -28,6 +29,7 @@ const mocks = vi.hoisted(() => {
     artifactFindMany: vi.fn(),
     sectionFindMany: vi.fn(),
     flagFindMany: vi.fn(),
+    queryRaw: vi.fn(),
     requireApiUser: vi.fn(),
     checkRateLimit: vi.fn(),
   };
@@ -35,6 +37,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/src/lib/db/client", () => ({
   prisma: {
+    $queryRaw: mocks.queryRaw,
     user: mocks.model,
     userPreference: mocks.model,
     collection: mocks.model,
@@ -64,7 +67,25 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   retryAfterSeconds: () => 60,
 }));
 
+import { Prisma } from "@prisma/client";
 import { GET } from "@/app/api/export/route";
+
+/** The list of ids a table's records are read by: here, of whatever its double holds. */
+const doubles: Record<string, { getMockImplementation(): (() => unknown) | undefined }> = {
+  ResearchProject: mocks.researchFindMany,
+  ResearchSource: mocks.sourceFindMany,
+  ResearchNote: mocks.noteFindMany,
+  ResearchArtifact: mocks.artifactFindMany,
+  ResearchSection: mocks.sectionFindMany,
+  ChatReplyFlag: mocks.flagFindMany,
+};
+const indexes = () => mocks.queryRaw.mock.calls.map(([strings, ...values]) => Prisma.sql(strings, ...values));
+
+async function readIds(strings: TemplateStringsArray, ...values: Prisma.Sql[]) {
+  const table = /FROM "(\w+)" whole/.exec(Prisma.sql(strings, ...values).sql)![1]!;
+  const rows = (await doubles[table]?.getMockImplementation()?.() ?? []) as { id: string }[];
+  return rows.map(({ id }) => ({ id, bytes: 100, at: "", then: 0, parentId: null, parentAt: null }));
+}
 
 const project = {
   id: "p1",
@@ -89,6 +110,7 @@ beforeEach(() => {
   mocks.artifactFindMany.mockReset();
   mocks.sectionFindMany.mockReset();
   mocks.flagFindMany.mockReset();
+  mocks.queryRaw.mockReset().mockImplementation(readIds);
   mocks.findMany.mockResolvedValue([]);
   mocks.findUnique.mockResolvedValue({ id: "user-1" });
   mocks.researchFindMany.mockResolvedValue([]);
@@ -115,14 +137,19 @@ describe("the account export", () => {
   });
 
   it("reads projects owned by the caller and nobody else", async () => {
+    mocks.researchFindMany.mockResolvedValue([project]);
     await runExport();
 
-    // Same rule as every other query in the file: the filter is in the `where`
-    // clause, not applied to the rows afterwards.
+    // The filter is in the `where` clause, not applied to the rows afterwards:
+    // for the lists of ids, and again for the records.
+    expect(indexes()).toHaveLength(19);
+    for (const { sql, values } of indexes()) {
+      expect(sql).toMatch(/WHERE [tp]\."userId" = /);
+      expect(values).toContain("user-1");
+    }
     expect(mocks.researchFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: "user-1" },
-        orderBy: { createdAt: "asc" },
+        where: { userId: "user-1", id: { in: ["p1"] } },
       }),
     );
   });
@@ -185,13 +212,15 @@ describe("sources and notes are in the export too", () => {
   });
 
   it("scopes both to the caller", async () => {
+    mocks.sourceFindMany.mockResolvedValue([source]);
+    mocks.noteFindMany.mockResolvedValue([note]);
     await runExport();
 
     expect(mocks.sourceFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: "user-1" } }),
+      expect.objectContaining({ where: { userId: "user-1", id: { in: ["s1"] } } }),
     );
     expect(mocks.noteFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: "user-1" } }),
+      expect.objectContaining({ where: { userId: "user-1", id: { in: ["n1"] } } }),
     );
   });
 
@@ -231,10 +260,11 @@ describe("synthesis artifacts are in the export", () => {
   });
 
   it("scopes them to the caller", async () => {
+    mocks.artifactFindMany.mockResolvedValue([artifact]);
     await runExport();
 
     expect(mocks.artifactFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: "user-1" } }),
+      expect.objectContaining({ where: { userId: "user-1", id: { in: ["a1"] } } }),
     );
   });
 
@@ -282,10 +312,11 @@ describe("the outline is in the export", () => {
   });
 
   it("scopes them to the caller", async () => {
+    mocks.sectionFindMany.mockResolvedValue([section]);
     await runExport();
 
     expect(mocks.sectionFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: "user-1" } }),
+      expect.objectContaining({ where: { userId: "user-1", id: { in: ["sec1"] } } }),
     );
   });
 
@@ -328,11 +359,10 @@ describe("the outline is in the export", () => {
     // plan in the order it was edited rather than the order it is written in.
     await runExport();
 
-    expect(mocks.sectionFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        orderBy: [{ projectId: "asc" }, { order: "asc" }],
-      }),
-    );
+    const outline = indexes().find(({ sql }) => sql.includes('"ResearchSection" whole'))!;
+    expect(outline.sql).toContain('ORDER BY t."projectId", t."order"');
+    // Read at once: a part that is moved meanwhile must not appear twice.
+    expect(outline.sql).not.toContain("LIMIT");
   });
 
   it("returns an empty array rather than omitting the key", async () => {
@@ -379,6 +409,7 @@ describe("the writing is in the export", () => {
   it("reads every column of a section, so no draft column can be left behind", async () => {
     // `include` keeps every scalar; a `select` would drop any column it did not
     // name, and the export would read as complete when it was not.
+    mocks.sectionFindMany.mockResolvedValue([written]);
     await runExport();
 
     const query = mocks.sectionFindMany.mock.calls[0][0];
@@ -402,20 +433,24 @@ describe("flagged chat replies are in the export", () => {
   };
 
   it("includes the caller's flags under chatReplyFlags", async () => {
-    mocks.flagFindMany.mockResolvedValue([flag]);
+    mocks.flagFindMany.mockResolvedValue([{ id: "f1", ...flag }]);
 
     expect((await runExport()).chatReplyFlags).toEqual([flag]);
   });
 
   it("reads only the caller's flags, newest first, and only the agreed fields", async () => {
     // The filter lives in the `where` clause, so another user's flag never
-    // leaves the database; the `select` is what keeps ids and provider out.
+    // leaves the database; the `select` keeps the provider and source ids out,
+    // and the id it is found by isn't written (see the test above).
+    mocks.flagFindMany.mockResolvedValue([{ id: "f1", ...flag }]);
     await runExport();
 
+    expect(indexes().find(({ sql }) => sql.includes('"ChatReplyFlag" whole'))!.sql).toContain('ORDER BY t."createdAt" DESC');
+
     expect(mocks.flagFindMany).toHaveBeenCalledWith({
-      where: { userId: "user-1" },
-      orderBy: { createdAt: "desc" },
+      where: { userId: "user-1", id: { in: ["f1"] } },
       select: {
+        id: true,
         reason: true,
         note: true,
         question: true,

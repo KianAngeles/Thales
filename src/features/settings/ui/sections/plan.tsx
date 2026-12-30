@@ -3,7 +3,8 @@ import {
   SettingsSection,
   SettingsValue,
 } from "@/src/features/settings/ui/settings-primitives";
-import { DEFAULT_ALLOWANCE_CREDITS } from "@/src/features/usage/domain/limits";
+import { googleAiLine, scannedPdfLine } from "@/src/features/usage/domain/gemini-day";
+import { DEFAULT_ALLOWANCE_CREDITS, PREVIOUS_ALLOWANCE_CREDITS } from "@/src/features/usage/domain/limits";
 import type { UsageSnapshot } from "@/src/features/usage/domain/types";
 
 // There is no plan to choose and nothing to buy, so this section reports the
@@ -20,6 +21,15 @@ function describeAllowance(allowanceCredits: number) {
     return {
       label: "Extended",
       description: "Your daily allowance has been raised above the standard one.",
+    };
+  }
+
+  // Opened before the allowance went up, or raised by hand back then. Either
+  // way the next day opens with the standard allowance.
+  if (allowanceCredits >= PREVIOUS_ALLOWANCE_CREDITS && allowanceCredits < DEFAULT_ALLOWANCE_CREDITS) {
+    return {
+      label: "Free",
+      description: `The standard allowance is now ${DEFAULT_ALLOWANCE_CREDITS.toLocaleString()} credits. You'll have it when your next day starts.`,
     };
   }
 
@@ -92,26 +102,38 @@ export function PlanSection({
         }
       />
 
-      {/* A limit on one provider rather than on the app, so the usage bar
-          leaves it out. */}
       <SettingsRow
-        label="Daily Gemini requests"
-        description="Counted in requests, not credits. Gemini is the only model that can read an uploaded PDF, and its free tier is capped per day. When these run out, anything that works from text can use another model. A PDF only Gemini can read waits for the reset."
-        control={
-          <SettingsValue mono>
-            {usage.geminiRequests.toLocaleString()} of{" "}
-            {usage.geminiRequestAllowance.toLocaleString()}
-          </SettingsValue>
-        }
-      />
-
-      <SettingsRow
-        label="Resets"
-        description="Both limits start again at the top of the next day in your time zone."
+        label="Credits start again"
+        description="At the start of the next day in your time zone."
         control={
           <SettingsValue>{formatReset(usage.resetsAt, timeZone)}</SettingsValue>
         }
       />
+
+      {/* A limit on one provider rather than on the app, so the usage bar
+          leaves it out. */}
+      {usage.googleAi ? (
+        <>
+          <SettingsRow
+            label="Daily Google AI requests"
+            description={`${googleAiLine(usage.googleAi)} Counted in requests, not credits. When they run out, anything with readable text can use another AI. ${scannedPdfLine(usage.googleAi)}`}
+            control={
+              <SettingsValue mono>
+                {usage.googleAi.used.toLocaleString()} of{" "}
+                {usage.googleAi.share.toLocaleString()}
+              </SettingsValue>
+            }
+          />
+
+          <SettingsRow
+            label="Google AI starts again"
+            description="At midnight in California, when Google's day starts."
+            control={
+              <SettingsValue>{formatReset(usage.googleAi.opensAt, timeZone)}</SettingsValue>
+            }
+          />
+        </>
+      ) : null}
     </SettingsSection>
   );
 }

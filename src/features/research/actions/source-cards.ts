@@ -50,7 +50,7 @@ import { isUsageLimitError } from "@/src/features/usage/server/meter";
 //
 // The two differ in one respect that matters, and it is the whole of
 // `architecture.md` §3 property 4: the default path is free of Gemini, and the
-// direct read spends one of eighteen daily requests — so it says so first and
+// direct read spends one of the day's Gemini requests — so it says so first and
 // waits to be told to continue.
 
 export type SourceCardFormState = {
@@ -69,20 +69,18 @@ export type SourceCardFormState = {
 /**
  * The cost of a card, for the hold placed before it is generated.
  *
- * One structured generation over one paper's text. `documents: []` because
- * the estimator's document shape describes a study document, and the paper is
- * already inside the prompt this builds.
+ * One structured generation over one paper's text, or over its whole PDF.
  */
 const cardEstimate = sourceCardEstimate;
 
 /** Every card is held at its price, never charged more, and free when it fails. */
-function cardMeter(appUser: { id: string; timeZone: string | null }, estimate: UsageEstimate) {
+function cardMeter(appUser: { id: string; timeZone: string | null }, estimate: UsageEstimate, startedAt: number) {
   return {
     userId: appUser.id,
     timeZone: appUser.timeZone,
+    startedAt,
     feature: UsageFeature.RESEARCH_SOURCE_CARD,
     estimate,
-    capChargeAtHold: true,
     storeChargedCredits: true,
     waiveOnFailure: true,
   };
@@ -121,6 +119,7 @@ export async function generateSourceCardAction(
   _prevState: SourceCardFormState,
   formData: FormData,
 ): Promise<SourceCardFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const sourceId = String(formData.get("sourceId") ?? "").trim();
 
@@ -160,7 +159,7 @@ export async function generateSourceCardAction(
     // to discover it.
     return {
       message:
-        "No text could be read from this source, so there is nothing to build a card from. Gemini can read the PDF directly — that option is on this source, and it states what it costs.",
+        "No text could be read from this source, so there is nothing to build a card from. Google AI can read the PDF directly — that option is on this source, and it states what it costs.",
     };
   }
 
@@ -173,7 +172,7 @@ export async function generateSourceCardAction(
   const project = await readOwnedProject(appUser.id, source.projectId);
 
   try {
-    await runMetered(cardMeter(appUser, estimate), async () =>
+    await runMetered(cardMeter(appUser, estimate, startedAt), async () =>
       keepCard(
         appUser.id,
         source,
@@ -216,6 +215,7 @@ export async function generateSourceCardFromPdfAction(
   _prevState: SourceCardFormState,
   formData: FormData,
 ): Promise<SourceCardFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const sourceId = String(formData.get("sourceId") ?? "").trim();
 
@@ -242,7 +242,7 @@ export async function generateSourceCardFromPdfAction(
   if (source.document.extractionStatus === DocumentExtractionStatus.READY) {
     return {
       message:
-        "This PDF extracted cleanly, so its card can be built from text without spending a Gemini request. Use the ordinary card action.",
+        "This PDF extracted cleanly, so its card can be built from text without spending a Google AI request. Use the ordinary card action.",
     };
   }
 
@@ -250,29 +250,36 @@ export async function generateSourceCardFromPdfAction(
     return { message: OLD_PAGE_MESSAGE };
   }
 
-  const estimate = cardEstimate();
+  const { document } = source;
+  const priceFor = (pageCount: number | null) =>
+    cardEstimate({
+      hasPdf: Boolean(document.storageBucket && document.storagePath),
+      pageCount,
+      fileSizeBytes: document.fileSizeBytes,
+    });
 
   if (formData.get("confirmed") !== "true") {
+    const estimate = priceFor(document.pageCount);
+
     return {
       confirmationRequired: true,
       quote: estimate.credits,
       message:
-        `This will spend one of your Gemini requests for today — they are limited and shared with chat, summaries, flashcards and quizzes. It is the only way to read a scanned PDF. It also uses ${formatAssistCost(estimate.credits)}.`,
+        `This will spend one of your Google AI requests for today — they are limited and shared with chat, summaries, flashcards and quizzes. It is the only way to read a scanned PDF. It also uses ${formatAssistCost(estimate.credits)}.`,
     };
-  }
-
-  if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
-    return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
   }
 
   const project = await readOwnedProject(appUser.id, source.projectId);
 
   try {
     const supabase = await createServerSupabaseClient();
-    const grounding = await buildDocumentGroundingContext(
-      source.document,
-      supabase,
-    );
+    const grounding = await buildDocumentGroundingContext(document, supabase);
+    // Fetching the PDF can be what counts its pages.
+    const estimate = priceFor(grounding.pageCount ?? document.pageCount);
+
+    if (estimate.credits > parseQuotedCredits(formData.get("quotedCredits"))) {
+      return { message: PRICE_CHANGED_MESSAGE, quote: estimate.credits };
+    }
 
     // Bound to a const rather than read off `grounding` inside the metered
     // callback: the narrowing from this check does not survive the closure,
@@ -286,7 +293,7 @@ export async function generateSourceCardFromPdfAction(
       };
     }
 
-    await runMetered(cardMeter(appUser, estimate), async () =>
+    await runMetered({ ...cardMeter(appUser, estimate, startedAt), needsGemini: { scannedPdf: true } }, async () =>
       keepCard(
         appUser.id,
         source,
@@ -304,7 +311,7 @@ export async function generateSourceCardFromPdfAction(
     return {
       message: getErrorMessage(
         error,
-        "Gemini could not read this PDF. Nothing was saved.",
+        "Google AI could not read this PDF. Nothing was saved.",
       ),
     };
   }
@@ -475,6 +482,7 @@ export async function generateNextMissingCardAction(
   onlySourceIds?: string[],
   quotedCredits?: number,
 ): Promise<NextCardResult> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
 
   // Arguments from a client are untrusted whatever the types say.
@@ -530,7 +538,7 @@ export async function generateNextMissingCardAction(
   let partialRead: boolean;
 
   try {
-    const metered = await runMetered(cardMeter(appUser, estimate), async () => {
+    const metered = await runMetered(cardMeter(appUser, estimate, startedAt), async () => {
       const card = await generateSourceCardFromText(
         {
           title: source.title,

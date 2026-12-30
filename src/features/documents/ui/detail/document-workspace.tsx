@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
 import type { DocumentView } from "@/src/features/documents/domain/document-view";
 import {
   DocumentViewProvider,
   useDocumentView,
 } from "@/src/features/documents/ui/detail/document-view-context";
+import { RegeneratingProvider } from "@/src/features/documents/ui/detail/regenerating-context";
+import { forgetAddress, replaceAddress } from "@/src/ui/app/pending-actions";
 import { Tabs, tabPanelId, type TabItem } from "@/src/ui/tabs";
 
 // The tabbed shell. Every panel arrives already rendered on the server, so the
@@ -57,19 +59,23 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
     // shareable and survive a reload. Going through the router would re-run the
     // server render and remount the PDF viewer, which is the one thing on this
     // page that is expensive to build twice.
-    const url = new URL(window.location.href);
-
-    if (next === "summary") {
-      url.searchParams.delete("view");
-    } else {
-      url.searchParams.set("view", next);
-    }
-
-    window.history.replaceState(window.history.state, "", url);
+    // While something is being saved or made, the router hears of it afterwards.
+    replaceAddress("view", (url) => {
+      if (next === "summary") {
+        url.searchParams.delete("view");
+      } else {
+        url.searchParams.set("view", next);
+      }
+    });
   }, []);
+
+  // An action that redirects draws this again from scratch, on the tab it names.
+  // A layout effect: a passive one can come after the timer that tells the router.
+  useLayoutEffect(() => () => forgetAddress("view"), []);
 
   return (
     <DocumentViewProvider value={{ view, setView }}>
+      <RegeneratingProvider>
       <div className="xl:-my-8 xl:-mr-8 xl:flex xl:min-h-dvh">
         <div className="min-w-0 flex-1 xl:pt-[18px] xl:pr-7">
           {header}
@@ -98,6 +104,7 @@ export function DocumentWorkspace({ initialView, tabs, header, aside, panels }: 
           {aside}
         </aside>
       </div>
+      </RegeneratingProvider>
     </DocumentViewProvider>
   );
 }

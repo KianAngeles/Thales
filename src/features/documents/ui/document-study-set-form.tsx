@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { StudySetKind, StudySetPrices } from "@/src/features/documents/domain/study-set-size";
 import {
   FormMessage,
   PricedSubmitButton,
   type PricedFormState,
 } from "@/src/features/documents/ui/priced-form";
+import { RegeneratingNote, useRegenerating } from "@/src/features/documents/ui/detail/regenerating-context";
 import { ReplaceStudySetDialog } from "@/src/features/documents/ui/replace-study-set-dialog";
 import { StudySetPicker, useStudySetForm } from "@/src/features/documents/ui/study-set-picker";
 import { Button } from "@/src/ui/button";
@@ -35,6 +36,9 @@ export function DocumentStudySetForm({
 }: DocumentStudySetFormProps) {
   const form = useStudySetForm(action, prices);
   const [open, setOpen] = useState(false);
+  const waitNoteId = useId();
+  const regenerating = useRegenerating();
+  const describedBy = regenerating ? waitNoteId : undefined;
   const pendingLabel = `Generating ${noun}...`;
 
   if (replaces) {
@@ -44,10 +48,17 @@ export function DocumentStudySetForm({
           {/* Regenerating is never the next step, so it does not wear the
               page's one primary button; generating for the first time does.
               It stays enabled while a request runs, to open the dialog again. */}
-          <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setOpen(true)}
+            disabled={regenerating}
+            aria-describedby={describedBy}
+          >
             {form.pending ? <Spinner className="size-4 animate-spin" /> : null}
             {form.pending ? pendingLabel : `Regenerate ${noun}`}
           </Button>
+          <RegeneratingNote id={waitNoteId} />
           {open ? null : <FormMessage>{form.message}</FormMessage>}
         </div>
         <ReplaceStudySetDialog
@@ -76,7 +87,14 @@ export function DocumentStudySetForm({
         disabled={form.pending}
       />
       <FormMessage>{form.message}</FormMessage>
-      <PricedSubmitButton form={form} label={`Generate ${noun}`} pendingLabel={pendingLabel} />
+      <PricedSubmitButton
+        form={form}
+        label={`Generate ${noun}`}
+        pendingLabel={pendingLabel}
+        disabled={regenerating}
+        describedBy={describedBy}
+      />
+      <RegeneratingNote id={waitNoteId} />
     </form>
   );
 }

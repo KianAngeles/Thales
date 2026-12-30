@@ -4,6 +4,8 @@ import { closeUploads } from "@/src/features/documents/server/pending-uploads";
 import { MAX_SOURCE_UPLOAD_BATCH } from "@/src/features/research/domain/limits";
 import { requireApiUser } from "@/src/server/guards/require-api-user";
 
+export const maxDuration = 300;
+
 const inputSchema = z.object({
   uploadIds: z.array(z.string().min(1).max(80)).min(1).max(MAX_SOURCE_UPLOAD_BATCH),
 });

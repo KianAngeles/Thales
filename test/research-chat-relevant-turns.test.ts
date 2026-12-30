@@ -253,7 +253,7 @@ describe("Ask again using all", () => {
     expect(modelCall().message).toBe(NARROW);
     expect(modelCall().document.extractedText).toContain("The 12 sources:");
     expect(modelCall().document.extractedText).not.toContain(NOT_SENT_HEADER);
-    expect(mocks.beginTurn.mock.calls[0][0]).toMatchObject({ estimate: { credits }, capChargeAtHold: true });
+    expect(mocks.beginTurn.mock.calls[0][0]).toMatchObject({ estimate: { credits } });
     const stored = mocks.updateSession.mock.calls[0][0].data.messages.create.content as string;
     expect(stored).toBe(storeAskAgainQuestion(NARROW, "ALL"));
     expect(readAskAgainQuestion(stored)).toEqual({ text: NARROW, reason: "ALL" });

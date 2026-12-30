@@ -11,6 +11,11 @@ import { listStudyPartnerSessionsForCurrentUser } from "@/src/features/study-par
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
 import { getSidebarCounts } from "@/src/server/navigation/sidebar-counts";
 
+// How long a server action on any page below may run: any of them can start an
+// AI job, which stops itself after four minutes (src/lib/ai/job-deadline.ts).
+// Next needs the number written here. Route handlers have their own.
+export const maxDuration = 300;
+
 export default async function AppShellLayout({
   children,
 }: {

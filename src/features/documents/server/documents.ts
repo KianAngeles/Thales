@@ -138,6 +138,8 @@ const documentDetailSelect = {
   extractionStatus: true,
   // The Original tab shows the text the models read.
   extractedText: true,
+  // For the prices on the page.
+  pageCount: true,
   summary: {
     select: summarySelect,
   },
@@ -448,16 +450,6 @@ export function getDocumentNotice(notice?: string) {
       return {
         tone: "success" as const,
         message: "Quiz regenerated and saved.",
-      };
-    case "regenerated-all":
-      return {
-        tone: "success" as const,
-        message: "Every saved study output for this document was regenerated.",
-      };
-    case "regenerated-all-partial":
-      return {
-        tone: "warning" as const,
-        message: "Some study outputs regenerated, but not all of them. Try the ones that are still stale on their own tab.",
       };
     case "deleted":
       return {

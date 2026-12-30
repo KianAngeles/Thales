@@ -19,9 +19,8 @@ import { recordProgressEvent } from "@/src/server/progress";
 
 // Writing a document's summary, extracted from generateSummaryAction the way
 // quizzes/server/generation.ts was extracted from generateQuizAction, and for
-// the same reason: "Regenerate everything" needs to run all three generators in
-// one request, and an action that ends in redirect() cannot be called in
-// sequence.
+// the same reason: "Regenerate everything" runs all three generators one after
+// another, and can't call an action that ends in redirect().
 
 export const summaryGenerationDocumentSelect = {
   ...documentGroundingSelect,
@@ -58,9 +57,8 @@ export async function generateAndSaveDocumentSummary(input: {
   document: SummaryGenerationDocument;
   supabase: SupabaseClient;
   /**
-   * Grounding the caller already built. Regenerating all three artifacts
-   * rebuilds it once rather than downloading and base64-ing the same PDF
-   * three times.
+   * Grounding the caller already built to work out the price, so the PDF is
+   * fetched once per request.
    */
   source?: AiDocumentContext | undefined;
 }): Promise<SavedDocumentSummary> {

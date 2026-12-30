@@ -8,13 +8,21 @@
  *
  * Whitespace is collapsed before measuring, so a message that opens with a
  * pasted block of newlines does not produce a title that is mostly nothing.
+ *
+ * Empty when the message has nothing to read, such as an invisible character
+ * alone. Each caller has its own name for that.
  */
 export function buildSessionTitle(message: string) {
   const normalized = message.replace(/\s+/g, " ").trim();
+
+  if (!/[^\s\p{Cc}\p{Cf}]/u.test(normalized)) {
+    return "";
+  }
 
   if (normalized.length <= 64) {
     return normalized;
   }
 
-  return `${normalized.slice(0, 61).trimEnd()}...`;
+  // The first half of an emoji cut in two can't be saved.
+  return `${normalized.slice(0, 61).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}...`;
 }

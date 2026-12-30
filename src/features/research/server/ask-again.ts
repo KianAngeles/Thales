@@ -141,6 +141,8 @@ export type PreparedAskAgain =
   | { status: "no-reply" }
   /** No provider open to this student can take even its fewest papers. */
   | { status: "too-large" }
+  /** The same, but Google's count couldn't be read: its AI may well take them in a moment. */
+  | { status: "busy" }
   /** "All" would send no more papers than the reply already got: not worth a price. */
   | { status: "nothing-more"; given: number; available: number }
   | {
@@ -175,7 +177,7 @@ export async function prepareAskAgain(input: AskAgainInput): Promise<PreparedAsk
     userId: input.userId, message, context, historyFor: turn.historyFor,
   });
   const { sent } = plan;
-  if (!sent) return { status: "too-large" };
+  if (!sent) return { status: plan.countUnread ? "busy" : "too-large" };
   // Only papers the reply already had would be the same answer, paid for twice.
   // "given" counts the reply's papers the project still has, so a deleted one
   // never makes it read more than "available".

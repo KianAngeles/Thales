@@ -23,9 +23,9 @@ import type { PreferredProvider } from "@/src/features/settings/domain/defaults"
 // 1. **It never spends a Gemini request.** The coach includes Gemini so a
 //    student's preferred-provider setting is honoured for something they asked
 //    for. Nobody asks for metadata extraction — it happens behind an upload —
-//    and Gemini's 18 daily requests are the scarcest resource in the app
-//    (roadmap.md §12, risk 1). Spending one of them on a nicety would break
-//    flashcards later in the day for a field the student can type in seconds.
+//    and Gemini's daily requests are shared by every student (roadmap.md §12,
+//    risk 1). One spent on a nicety is one fewer for flashcards later in the
+//    day, for a field the student can type in seconds.
 // 2. **It never retries.** One cheap call or nothing. A retry is a second
 //    charge for a request nobody made.
 //

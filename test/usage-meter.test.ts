@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(),
 }));
 
+vi.mock("@/src/features/usage/server/gemini-day", async () => (await import("./support/open-gemini")).openGeminiDay);
 vi.mock("@/src/features/usage/server/period", () => ({
   sweepExpiredReservations: mocks.sweep,
   openPeriod: mocks.openPeriod,
@@ -34,6 +35,7 @@ const estimate = {
   complexityScore: 1,
 };
 const writingTurn = {
+  get startedAt() { return Date.now(); },
   userId: "user-1",
   timeZone: "UTC",
   feature: UsageFeature.RESEARCH_WRITING,
@@ -51,12 +53,20 @@ const snapshot = {
   reservedCredits: 0,
   allowanceCredits: 100,
   remainingCredits: 100,
-  geminiRequests: 0,
-  geminiRequestAllowance: 10,
+  googleAi: null,
   resetsAt: "2026-03-09T00:00:00.000Z",
   percent: 0,
   band: "low" as const,
 };
+
+it("doesn't compile without the start of the student's request", () => {
+  type Input = Parameters<typeof beginMeteredTurn>[0];
+  const { startedAt, ...withoutStart } = writingTurn;
+  // @ts-expect-error `startedAt` is required.
+  const refused: Input = withoutStart;
+  const taken: Input = { ...withoutStart, startedAt };
+  expect(Object.keys(taken)).toEqual([...Object.keys(refused), "startedAt"]);
+});
 
 describe("usage reservation lifecycle", () => {
   beforeEach(() => {
@@ -70,6 +80,7 @@ describe("usage reservation lifecycle", () => {
 
   it("releases an unused reservation and settles only once", async () => {
     const turn = await beginMeteredTurn({
+      startedAt: Date.now(),
       userId: "user-1",
       timeZone: "UTC",
       feature: UsageFeature.CHAT,
@@ -95,6 +106,7 @@ describe("usage reservation lifecycle", () => {
 
   it("charges measured provider usage", async () => {
     const turn = await beginMeteredTurn({
+      startedAt: Date.now(),
       userId: "user-1",
       timeZone: "UTC",
       feature: UsageFeature.CHAT,
@@ -132,7 +144,7 @@ describe("usage reservation lifecycle", () => {
   it("settles a waived turn at zero credits, keeping its tokens and Gemini request", async () => {
     const logger = vi.spyOn(console, "info").mockImplementation(() => undefined);
     // An ask-again turn is also capped at its hold; waiving still means 0.
-    const turn = await beginMeteredTurn({ ...writingTurn, feature: UsageFeature.CHAT, capChargeAtHold: true });
+    const turn = await beginMeteredTurn({ ...writingTurn, feature: UsageFeature.CHAT });
     await turn.run(async () => reportAttempt());
     await turn.settle({ waive: true });
     await turn.settle();
@@ -154,7 +166,7 @@ describe("usage reservation lifecycle", () => {
 
   it("charges the Draft quote after two retries and records all three attempts", async () => {
     const logger = vi.spyOn(console, "info").mockImplementation(() => undefined);
-    await runMetered({ ...writingTurn, capChargeAtHold: true }, async () => {
+    await runMetered({ ...writingTurn }, async () => {
       reportAttempt();
       reportAttempt();
       reportAttempt();
@@ -174,17 +186,18 @@ describe("usage reservation lifecycle", () => {
     });
   });
 
-  it("settles uncapped writing at actual usage even above the hold", async () => {
+  it("never charges above the hold, without being asked to", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
     await runMetered(writingTurn, async () => reportAttempt());
 
     expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       actualCredits: 14,
-      chargedCredits: 14,
+      chargedCredits: 12,
     }));
   });
 
   it("charges only actual usage for a Draft below the quote", async () => {
-    await runMetered({ ...writingTurn, capChargeAtHold: true }, async () => {
+    await runMetered({ ...writingTurn }, async () => {
       recordProviderUsage({
         provider: AiProvider.GEMINI,
         model: "gemini-test",
@@ -201,7 +214,7 @@ describe("usage reservation lifecycle", () => {
   });
 
   it("settles reported usage on a failed Draft, capped at the quote", async () => {
-    await expect(runMetered({ ...writingTurn, capChargeAtHold: true }, async () => {
+    await expect(runMetered({ ...writingTurn }, async () => {
       reportAttempt();
       throw new Error("unusable answer");
     })).rejects.toThrow("unusable answer");
@@ -214,7 +227,7 @@ describe("usage reservation lifecycle", () => {
   });
 
   it("releases the full hold when an interrupted run reports no usage", async () => {
-    await expect(runMetered({ ...writingTurn, capChargeAtHold: true }, async () => {
+    await expect(runMetered({ ...writingTurn }, async () => {
       throw new DOMException("request cancelled", "AbortError");
     })).rejects.toMatchObject({ name: "AbortError" });
 
@@ -224,7 +237,7 @@ describe("usage reservation lifecycle", () => {
 
   it("stores what was charged when the caller asks for it, logging the real cost", async () => {
     const logger = vi.spyOn(console, "info").mockImplementation(() => undefined);
-    await runMetered({ ...writingTurn, capChargeAtHold: true, storeChargedCredits: true }, async () => {
+    await runMetered({ ...writingTurn, storeChargedCredits: true }, async () => {
       reportAttempt();
       reportAttempt();
     });
@@ -247,14 +260,14 @@ describe("usage reservation lifecycle", () => {
       return "saved";
     })).resolves.toEqual({ value: "saved", usage: null });
 
-    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chargedCredits: 14 }));
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chargedCredits: 12 }));
     expect(logger).toHaveBeenCalledExactlyOnceWith("[usage] failed to read usage after a charge:", failure);
   });
 
   it("waives a failed run that asked for it, keeping its tokens and Gemini request", async () => {
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     const failure = new Error("unusable answer");
-    await expect(runMetered({ ...writingTurn, capChargeAtHold: true, waiveOnFailure: true }, async () => {
+    await expect(runMetered({ ...writingTurn, waiveOnFailure: true }, async () => {
       reportAttempt();
       throw failure;
     })).rejects.toBe(failure);
@@ -269,7 +282,7 @@ describe("usage reservation lifecycle", () => {
     await runMetered({ ...writingTurn, waiveOnFailure: true }, async () => reportAttempt());
 
     expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      actualCredits: 14, chargedCredits: 14,
+      actualCredits: 14, chargedCredits: 12,
     }));
   });
 
@@ -287,6 +300,7 @@ describe("usage reservation lifecycle", () => {
       .mockRejectedValueOnce(new Error("connection dropped after query"))
       .mockResolvedValueOnce(false);
     const turn = await beginMeteredTurn({
+      startedAt: Date.now(),
       userId: "user-1",
       timeZone: "UTC",
       feature: UsageFeature.CHAT,
@@ -304,7 +318,7 @@ describe("usage reservation lifecycle", () => {
     mocks.settle
       .mockRejectedValueOnce(new Error("connection lost after settlement"))
       .mockResolvedValueOnce(false);
-    const turn = await beginMeteredTurn({ ...writingTurn, capChargeAtHold: true });
+    const turn = await beginMeteredTurn({ ...writingTurn });
     await turn.run(async () => reportAttempt());
 
     await Promise.all([turn.settle(), turn.settle()]);
@@ -361,6 +375,7 @@ describe("usage reservation lifecycle", () => {
 
     await expect(
       beginMeteredTurn({
+        startedAt: Date.now(),
         userId: "user-1",
         timeZone: "UTC",
         feature: UsageFeature.CHAT,
@@ -376,6 +391,7 @@ describe("usage reservation lifecycle", () => {
 
     await expect(
       beginMeteredTurn({
+        startedAt: Date.now(),
         userId: "user-1",
         timeZone: "UTC",
         feature: UsageFeature.CHAT,

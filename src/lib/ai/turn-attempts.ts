@@ -28,16 +28,18 @@ function isScannedPdf(document: AiDocumentContext | undefined) {
  * The attempts a chain may make, in the student's order, except that Gemini
  * goes first for a PDF nobody else can read.
  *
- * Once the day's Gemini requests are used up, Gemini is left out. Rejects with
- * the usage-limit error when that leaves nobody who could do the work.
+ * Once the student's or the day's Gemini requests are used up, Gemini is left
+ * out. Rejects with the usage-limit error when that leaves nobody who could do
+ * the work. A scanned PDF may use the requests kept for those.
  */
 export async function attemptsForTurn<T extends { provider: AiProvider }>(
   attempts: T[],
   preferred?: PreferredProvider,
   document?: AiDocumentContext,
 ): Promise<T[]> {
-  const ordered = orderAttemptsByPreference(attempts, isScannedPdf(document) ? "GEMINI" : preferred);
-  const refuse = geminiLimit();
+  const scannedPdf = isScannedPdf(document);
+  const ordered = orderAttemptsByPreference(attempts, scannedPdf ? "GEMINI" : preferred);
+  const refuse = geminiLimit(scannedPdf);
 
   // Neither the text nor the file: any answer would be made up from the title.
   if (needsPdfFile(document) && !document?.file && ordered.some(({ provider }) => provider === AiProvider.GEMINI)) {
@@ -63,7 +65,9 @@ export function nextProviderLabel(preferred?: PreferredProvider): string | null 
     .find(Boolean) ?? null;
 }
 
-/** Whether Gemini alone could answer, so a turn can be refused before it starts. */
-export function needsGemini(document?: AiDocumentContext) {
-  return (!getGroqProvider() && !getOpenRouterProvider()) || needsPdfFile(document);
+/** Set when Gemini alone could answer, so a turn can be refused before it starts. */
+export function needsGemini(document?: AiDocumentContext): { scannedPdf: boolean } | null {
+  return (!getGroqProvider() && !getOpenRouterProvider()) || needsPdfFile(document)
+    ? { scannedPdf: isScannedPdf(document) }
+    : null;
 }

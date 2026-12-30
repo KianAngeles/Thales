@@ -64,8 +64,8 @@ it("returns rate-limited with seconds and does not search", async () => {
 });
 
 it("words access the way the panel does", () => {
-  const base = { isOpenAccess: false, pdfUrl: null, pdfReuseLicense: null, abstract: null };
+  const base = { isOpenAccess: false, pdfUrl: null, pdfReuseLicense: null, hasAbstract: false };
   expect(scholarAccessLabel({ ...base, pdfUrl: "https://x.org/a.pdf" })).toBe("Full text available");
-  expect(scholarAccessLabel({ ...base, abstract: "text" })).toBe("Abstract only");
+  expect(scholarAccessLabel({ ...base, hasAbstract: true })).toBe("Abstract only");
   expect(scholarAccessLabel(base)).toBe("Metadata only");
 });

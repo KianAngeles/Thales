@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   requireOnboardedAppUser: vi.fn(),
   checkRateLimit: vi.fn(),
   isAnyChatProviderConfigured: vi.fn(),
-  generateChatTitle: vi.fn(),
   generateStudyPartnerReply: vi.fn(),
   streamStudyPartnerReply: vi.fn(),
   finalizeResponse: vi.fn(),
@@ -34,7 +33,6 @@ vi.mock("@/src/server/guards/rate-limit", () => ({
   retryAfterSeconds: vi.fn(),
 }));
 vi.mock("@/src/features/study-partner/server/chain", () => ({
-  generateChatTitle: mocks.generateChatTitle,
   generateStudyPartnerReply: mocks.generateStudyPartnerReply,
   isAnyChatProviderConfigured: mocks.isAnyChatProviderConfigured,
   streamStudyPartnerReply: mocks.streamStudyPartnerReply,
@@ -155,8 +153,8 @@ describe("Study Partner message entry points", () => {
   });
 
   it.each([
-    ["INSUFFICIENT", "", true],
-    ["READY", "Sleep helps memory.", false],
+    ["INSUFFICIENT", "", { scannedPdf: true }],
+    ["READY", "Sleep helps memory.", null],
   ])("says before the reply starts whether only Gemini can read the PDF: %s", async (extractionStatus, extractedText, expected) => {
     const message = "Explain this document";
     const scanned = { title: "Scan", notes: "", hasPdfSource: true, extractionStatus, extractedText };

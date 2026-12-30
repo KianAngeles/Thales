@@ -50,6 +50,7 @@ export async function critiqueSectionAction(
   _prevState: CritiqueFormState,
   formData: FormData,
 ): Promise<CritiqueFormState> {
+  const startedAt = Date.now();
   const appUser = await requireOnboardedAppUser();
   const projectId = String(formData.get("projectId") ?? "").trim();
   const sectionId = String(formData.get("sectionId") ?? "").trim();
@@ -110,9 +111,9 @@ export async function critiqueSectionAction(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
+        startedAt,
         feature: UsageFeature.RESEARCH_WRITING,
         estimate,
-        capChargeAtHold: true,
         storeChargedCredits: true,
         waiveOnFailure: true,
       },

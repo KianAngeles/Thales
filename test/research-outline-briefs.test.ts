@@ -713,6 +713,12 @@ describe("outlineRequestSize — #101", () => {
     expect(size.maxOutputTokens).toBe(8_192);
   });
 
+  it("names the model Google says answered", async () => {
+    mocks.isGeminiConfigured.mockReturnValue(true);
+    mocks.generateGeminiResearchJson.mockImplementation(async ({ onAnswer }) => { onAnswer?.("gemini-3.5-flash-lite"); return answer(); });
+    expect(await runOutlineBriefs(input)).toMatchObject({ provider: "GEMINI", model: "gemini-3.5-flash-lite" });
+  });
+
   it("holds Gemini to the same output ceiling the hold priced", async () => {
     // Without it Gemini answers up to its model default and settles past the hold.
     mocks.isGeminiConfigured.mockReturnValue(true);

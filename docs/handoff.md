@@ -31,16 +31,26 @@ or fails**. Nothing logs a warning; the app just behaves as though the two
 fallbacks were never configured.
 
 Delete the space on both lines. It also matters for usage metering: with only
-Gemini reachable, the Gemini request dial (18/day) is what actually stops you,
-not the credit allowance.
+Gemini reachable, its request limits (60 a day for each student) can stop you
+before the credit allowance does.
 
 Also needed, and already in `.env`: `DATABASE_URL`, `DIRECT_URL`,
 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH`.
 
-Optional model overrides (sensible defaults are in the code):
+Optional model overrides (sensible defaults are in the code, for Gemini
+`gemini-3.5-flash-lite` everywhere; `lib/ai/gemini/model.ts` picks the request
+settings from the model's name):
 `GEMINI_CHAT_MODEL`, `GROQ_CHAT_MODEL`, `GROQ_STRUCTURED_MODEL`,
 `OPENROUTER_CHAT_MODEL`, `OPENROUTER_STRUCTURED_MODEL`.
+
+Optional limits on Google's free AI, whole numbers: `GEMINI_DAILY_REQUESTS` (450,
+for everyone together), `GEMINI_STUDENT_REQUESTS` (40, for each student) and
+`GEMINI_SCANNED_RESERVE` (30, the day's last ones, only for scanned PDFs). A
+wrong value is logged and the default is used. The reserve must be lower than
+the day. If it isn't, that is logged and only the reserve is lowered: to its
+default if that is below the day, else to 0. Google itself allows this key 500 a
+day, 15 a minute and 250,000 tokens a minute.
 
 OpenRouter has no default model. It is used, and offered in Settings, only when
 one of its two model settings is set; if only one is, it does both jobs.
@@ -784,7 +794,7 @@ below). Item 4 (scanned-PDF refusal) was checked by code inspection only at
 the time, not driven live — see the follow-up verification dated 10 August
 2026 below, which closed that gap.
 
-Why it exists: Gemini's free tier is ~20 requests a day. Chat already falls back
+Why it exists: Gemini's free tier was ~20 requests a day then. Chat already falls back
 to Groq then OpenRouter, but the generation features still went straight to
 Gemini and threw when it was exhausted — which, in practice, was most of the
 time. This closes that hole.
@@ -867,8 +877,7 @@ before reaching for `rm -rf .next` while another dev server might be up.
   That is still why each provider carries both a `model` (prose) and a
   `structuredModel` (flashcards, quizzes) — do not "simplify" these back into
   one.
-- Chat titles run Groq-first and Gemini-last, the reverse of every other chain.
-  Naming a chat is trivial and Gemini's 20/day is better spent on answers.
+- A chat is named from its first message, without asking an AI.
 
 ---
 
@@ -1652,7 +1661,7 @@ Key modules:
 | ------------------------------------ | ----------------------------------------------- |
 | `app/_lib/ai/providers.ts`           | Groq + OpenRouter client, streaming and JSON.   |
 | `app/_lib/ai/grounding.ts`           | Shared grounding + refusal rules.               |
-| `app/_lib/ai/study-partner-chain.ts` | Chat replies, chat titles.                      |
+| `app/_lib/ai/study-partner-chain.ts` | Chat replies.                                   |
 | `app/_lib/ai/document-generation.ts` | Summary, flashcards, quiz.                      |
 | `app/_lib/ai/navigation-context.ts`  | App map + library, for the floating helper.     |
 | `app/_lib/study-partner-stream.ts`   | The NDJSON wire format, in one place.           |
@@ -1720,13 +1729,17 @@ usage entry marks the fallback counts. Complexity scoring in
 - `studySetPrices` and `estimateStudySet` in
   `src/features/usage/domain/estimates.ts` price both the page and the hold.
   The server prices the source again on submit and runs nothing if the price
-  went up. A set is charged at most the price shown, and 0 if it fails. A quiz
-  made in chat shows no price and isn't capped, but a failed one also costs 0.
+  went up. A set is charged at most the price shown, and 0 if it fails. So is a
+  quiz made in chat, whose price is on the offer's button.
+- A chat message is charged at most the price it holds, in Study Partner, the
+  small window and project chat. The hold is the estimate for that exact
+  message, with the real pages of a PDF read for it. The line under the box is
+  a guide: a first message that counts a PDF's pages can hold more than it said.
 - `OUTPUT_TOKENS_PER_ITEM` (50 per card, 120 per question) was measured on
   2026-12-23 on a long source. Measure again when a model changes.
 - Capped sets store the charged credits on their `UsageEntry`. The real cost
-  is in the `[usage] quote cap applied` log line. Section Draft, paper details
-  and "ask again" still store the uncapped usage.
+  is in the `[usage] quote cap applied` log line. So do chat messages, "ask
+  again" and paper details. Only section Draft stores the uncapped usage.
 - Groq sometimes rejects its own JSON (`json_validate_failed`). For cards and
   questions, `src/lib/ai/providers/index.ts` reads the rejected text and
   `document-generation.ts` keeps the good items. That text is never logged.
@@ -1737,8 +1750,8 @@ usage entry marks the fallback counts. Complexity scoring in
   `DATABASE_URL` is the transaction pooler (6543). Session advisory locks and
   interactive `prisma.$transaction` callbacks are unsafe there. The conditional
   `UPDATE` is what makes the gate correct, not lucky.
-- **A turn is not a provider call.** One chat message can be four calls — a
-  failed Gemini attempt, a Groq draft, its reformat pass, and the title. All of
+- **A turn is not a provider call.** One chat message can be three calls — a
+  failed Gemini attempt, a Groq draft and its reformat pass. All of
   them land on one `UsageEntry`. The fallback path genuinely costs ~45% more
   for the same question; see the note in the plan about absorbing that.
 - **`recordProviderUsage` throws in development when no context is active.**
@@ -1757,7 +1770,8 @@ usage entry marks the fallback counts. Complexity scoring in
 ### Calibration
 
 `UsageEntry` keeps `estimatedCredits` next to `actualCredits` precisely so the
-weights can be fitted from real traffic. First thing worth looking at:
+weights can be fitted from real traffic. A capped turn stores its charge there,
+so for those use the entry's tokens or the log line. First thing worth looking at:
 `OUTPUT_FILL` (0.6) is the largest error source for short chats — a real reply
 of 31 output tokens against a 2048 ceiling currently reserves ~7x what it
 costs. The hold is released when the turn settles. Until then it can make the
@@ -1766,6 +1780,20 @@ gate refuse another request earlier than necessary.
 Also watch the share of rows with `tokensMeasured: false`. That is the accuracy
 metric for the whole system; if it climbs, a provider has stopped returning
 usage and the bar is drifting toward guesswork.
+
+**PDF pages.** A PDF is priced at 520 tokens a page (`TOKENS_PER_PDF_PAGE`),
+from `Document.pageCount`. The server saves the count when it first reads the
+file; without one, `estimatePdfPages` guesses from the file size. PDFs read
+before 28 December 2026 aren't read again, so they get theirs from this:
+
+```
+npm run save:page-counts             # reads only, prints numbers only
+npm run save:page-counts -- --write  # fills in empty counts
+```
+
+Look at the first before running the second. Stopping it is safe: run it again
+for the rest. It needs the dev packages, since vitest's Vite loads the app's own
+price rules.
 
 Key modules:
 

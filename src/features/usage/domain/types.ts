@@ -21,11 +21,12 @@ export type UsageSnapshot = {
   allowanceCredits: number;
   remainingCredits: number;
   /**
-   * Gemini's own daily limit, apart from credits. At the limit other providers
-   * answer, so `percent` leaves it out and Settings says it in words.
+   * Google's free requests, apart from credits: this student's part of the day,
+   * and what is left of it for everyone. When they run out other providers
+   * answer, so `percent` leaves them out and Settings says it in words. Null
+   * when Google's AI isn't set up, or its count couldn't be read.
    */
-  geminiRequests: number;
-  geminiRequestAllowance: number;
+  googleAi: { used: number; share: number; left: number; leftForScans: number; opensAt: string } | null;
   /** Null until there is enough history to say anything honest. */
   estimatedRequestsRemaining: number | null;
   resetsAt: string;

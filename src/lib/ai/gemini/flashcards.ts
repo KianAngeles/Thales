@@ -1,7 +1,8 @@
 import "server-only";
 
 import { STUDY_MATERIAL_RULE } from "@/src/lib/ai/prompt/study-material";
-import { geminiRequestError } from "@/src/lib/ai/provider-errors";
+import { geminiGenerationConfig, readAnsweredModel } from "@/src/lib/ai/gemini/model";
+import { sendToGemini } from "@/src/lib/ai/gemini/request";
 import {
   geminiApiKey,
   geminiFlashcardModel,
@@ -63,71 +64,64 @@ export async function generateGeminiFlashcards(
     );
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiFlashcardModel}:generateContent?key=${geminiApiKey}`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: buildFlashcardPrompt(input),
-              },
-              ...(input.file
-                ? [
-                    {
-                      inlineData: {
-                        mimeType: input.file.mimeType,
-                        data: input.file.dataBase64,
-                      },
-                    },
-                  ]
-                : []),
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.4,
-          // Thinking would be billed as output and eats into the time limit.
-          thinkingConfig: {
-            thinkingBudget: 0,
-          },
-          responseMimeType: "application/json",
-          responseJsonSchema: {
-            type: "object",
-            properties: {
-              cards: {
-                type: "array",
-                minItems: MIN_STUDY_SET_ITEMS,
-                maxItems: input.count,
-                items: {
-                  type: "object",
-                  properties: {
-                    prompt: {
-                      type: "string",
-                      description: "The question or recall prompt shown on the front of the flashcard.",
-                    },
-                    answer: {
-                      type: "string",
-                      description: "The concise answer shown on the back of the flashcard.",
+  const response = await sendToGemini({
+    model: geminiFlashcardModel,
+    timeoutMs: 90_000,
+    failure: "Gemini failed to generate flashcards.",
+    body: {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: buildFlashcardPrompt(input),
+            },
+            ...(input.file
+              ? [
+                  {
+                    inlineData: {
+                      mimeType: input.file.mimeType,
+                      data: input.file.dataBase64,
                     },
                   },
-                  required: ["prompt", "answer"],
+                ]
+              : []),
+          ],
+        },
+      ],
+      generationConfig: geminiGenerationConfig(geminiFlashcardModel, {
+        temperature: 0.4,
+        // Thinking would be billed as output and eats into the time limit.
+        thinkingBudget: 0,
+        responseMimeType: "application/json",
+        responseJsonSchema: {
+          type: "object",
+          properties: {
+            cards: {
+              type: "array",
+              minItems: MIN_STUDY_SET_ITEMS,
+              maxItems: input.count,
+              items: {
+                type: "object",
+                properties: {
+                  prompt: {
+                    type: "string",
+                    description: "The question or recall prompt shown on the front of the flashcard.",
+                  },
+                  answer: {
+                    type: "string",
+                    description: "The concise answer shown on the back of the flashcard.",
+                  },
                 },
+                required: ["prompt", "answer"],
               },
             },
-            required: ["cards"],
           },
+          required: ["cards"],
         },
       }),
-      signal: AbortSignal.timeout(90_000),
     },
-  );
+  });
 
   const payload = (await response.json()) as {
     candidates?: Array<{
@@ -138,19 +132,17 @@ export async function generateGeminiFlashcards(
       };
     }>;
     usageMetadata?: GeminiUsageMetadata;
-    error?: { message?: string; details?: unknown };
+    modelVersion?: unknown;
   };
-
-  if (!response.ok) {
-    throw geminiRequestError(response, payload.error, "Gemini failed to generate flashcards.");
-  }
 
   const text = payload.candidates?.[0]?.content?.parts
     ?.map((part) => part.text ?? "")
     .join("")
     .trim();
 
-  reportGeminiUsage(geminiFlashcardModel, payload.usageMetadata, {
+  const model = readAnsweredModel(payload.modelVersion) ?? geminiFlashcardModel;
+
+  reportGeminiUsage(model, payload.usageMetadata, {
     inputChars: buildFlashcardPrompt(input).length,
     outputChars: text?.length ?? 0,
   });
@@ -182,6 +174,6 @@ export async function generateGeminiFlashcards(
 
   return {
     cards,
-    model: geminiFlashcardModel,
+    model,
   };
 }
