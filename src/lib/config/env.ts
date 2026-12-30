@@ -52,7 +52,7 @@ const schema = z.object({
   // 250,000 tokens, a minute): how many to use, how many one student may use,
   // and how many of the day's last ones are only for PDFs no other AI can read.
   geminiDailyRequests: wholeNumber("GEMINI_DAILY_REQUESTS", GEMINI_DAILY_REQUESTS, 1),
-  geminiStudentRequests: wholeNumber("GEMINI_STUDENT_REQUESTS", 60, 1),
+  geminiStudentRequests: wholeNumber("GEMINI_STUDENT_REQUESTS", 40, 1),
   geminiScannedReserve: wholeNumber("GEMINI_SCANNED_RESERVE", GEMINI_SCANNED_RESERVE, 0),
 
   groqApiKey: optionalString,

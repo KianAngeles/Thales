@@ -118,9 +118,9 @@ async function loadSettings(values: Record<string, string | undefined>) {
 describe("the settings", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  it("are 450, 60 and 30 unless set", async () => {
+  it("are 450, 40 and 30 unless set", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await loadSettings({})).toEqual([450, 60, 30]);
+    expect(await loadSettings({})).toEqual([450, 40, 30]);
     expect(log).not.toHaveBeenCalled();
     expect(await loadSettings({ GEMINI_DAILY_REQUESTS: " 200 ", GEMINI_STUDENT_REQUESTS: "20", GEMINI_SCANNED_RESERVE: "0" })).toEqual([200, 20, 0]);
     expect(log).not.toHaveBeenCalled();
@@ -128,7 +128,7 @@ describe("the settings", () => {
 
   it.each(["abc", "-1", "4.5", "1e3", "0", "99999999999"])("fall back, and say so in the log, for %s", async (value) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await loadSettings({ GEMINI_DAILY_REQUESTS: value, GEMINI_STUDENT_REQUESTS: value })).toEqual([450, 60, 30]);
+    expect(await loadSettings({ GEMINI_DAILY_REQUESTS: value, GEMINI_STUDENT_REQUESTS: value })).toEqual([450, 40, 30]);
     expect(log).toHaveBeenCalledTimes(2);
     expect(log.mock.calls.join("\n")).toContain("GEMINI_DAILY_REQUESTS");
   });
@@ -138,14 +138,14 @@ describe("a reserve that leaves nothing for ordinary work", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it.each([
-    [{ GEMINI_DAILY_REQUESTS: "40", GEMINI_SCANNED_RESERVE: "40" }, [40, 60, 30], 1],
+    [{ GEMINI_DAILY_REQUESTS: "40", GEMINI_SCANNED_RESERVE: "40" }, [40, 40, 30], 1],
     [{ GEMINI_DAILY_REQUESTS: "31", GEMINI_SCANNED_RESERVE: "500", GEMINI_STUDENT_REQUESTS: "3" }, [31, 3, 30], 1],
     // The default reserve doesn't fit this day either.
-    [{ GEMINI_DAILY_REQUESTS: "18" }, [18, 60, 0], 1],
-    [{ GEMINI_DAILY_REQUESTS: "30", GEMINI_SCANNED_RESERVE: "31" }, [30, 60, 0], 1],
-    [{ GEMINI_SCANNED_RESERVE: "450" }, [450, 60, 30], 1],
-    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "5" }, [6, 60, 5], 0],
-    [{ GEMINI_DAILY_REQUESTS: "1", GEMINI_SCANNED_RESERVE: "0" }, [1, 60, 0], 0],
+    [{ GEMINI_DAILY_REQUESTS: "18" }, [18, 40, 0], 1],
+    [{ GEMINI_DAILY_REQUESTS: "30", GEMINI_SCANNED_RESERVE: "31" }, [30, 40, 0], 1],
+    [{ GEMINI_SCANNED_RESERVE: "450" }, [450, 40, 30], 1],
+    [{ GEMINI_DAILY_REQUESTS: "6", GEMINI_SCANNED_RESERVE: "5" }, [6, 40, 5], 0],
+    [{ GEMINI_DAILY_REQUESTS: "1", GEMINI_SCANNED_RESERVE: "0" }, [1, 40, 0], 0],
   ])("is lowered, never the day, and logged when it has to be: %j", async (values, expected, logged) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await loadSettings(values)).toEqual(expected);

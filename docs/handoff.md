@@ -45,7 +45,7 @@ settings from the model's name):
 `OPENROUTER_CHAT_MODEL`, `OPENROUTER_STRUCTURED_MODEL`.
 
 Optional limits on Google's free AI, whole numbers: `GEMINI_DAILY_REQUESTS` (450,
-for everyone together), `GEMINI_STUDENT_REQUESTS` (60, for each student) and
+for everyone together), `GEMINI_STUDENT_REQUESTS` (40, for each student) and
 `GEMINI_SCANNED_RESERVE` (30, the day's last ones, only for scanned PDFs). A
 wrong value is logged and the default is used. The reserve must be lower than
 the day. If it isn't, that is logged and only the reserve is lowered: to its
