@@ -206,7 +206,10 @@ export async function sendStudyPartnerMessageAction(
         // As in the streaming route.
         storeChargedCredits: true,
         needsGemini: needsGemini(documentContext),
-        overWholeDay: documentContext && tooLongForOneMessage.bind(null, documentContext.hasPdfSource),
+        overWholeDay: documentContext && tooLongForOneMessage.bind(null, {
+          hasPdf: documentContext.hasPdfSource,
+          shortestCredits: estimateChatTurn({ message: "", history, document: documentContext }).credits,
+        }),
         waiveOnFailure: true,
       },
       async () => {

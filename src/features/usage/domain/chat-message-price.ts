@@ -70,15 +70,25 @@ const attached = (hasPdf: boolean) => (hasPdf ? "PDF" : "document");
 
 /**
  * Why a message can't be sent on any day because of what is attached to it.
- * Waiting for the reset wouldn't help, so this doesn't suggest it.
+ * Waiting for the reset wouldn't help, so this doesn't suggest it. The document
+ * is to blame only when even the shortest message wouldn't fit, which is when
+ * the line under the box says so.
  */
-export function tooLongForOneMessage(hasPdf: boolean, credits: number, wholeDay: number) {
+export function tooLongForOneMessage(
+  input: { hasPdf: boolean; shortestCredits: number },
+  credits: number,
+  wholeDay: number,
+) {
   const number = (value: number) => value.toLocaleString("en-US");
+  const day = `and a whole day is ${number(wholeDay)}. Nothing was spent.`;
+
+  if (input.shortestCredits <= wholeDay) {
+    return `This question needs about ${number(credits)} credits with this ${attached(input.hasPdf)}, ${day} Try a shorter or simpler question.`;
+  }
 
   return (
-    `This ${attached(hasPdf)} is too long for one message: it needs about ${number(credits)} credits, ` +
-    `and a whole day is ${number(wholeDay)}. Nothing was spent. ` +
-    (hasPdf ? "Try a shorter PDF, or ask without this one." : "Try a shorter one, or ask without it.")
+    `This ${attached(input.hasPdf)} is too long for one message: it needs about ${number(credits)} credits, ${day} ` +
+    (input.hasPdf ? "Try a shorter PDF, or ask without this one." : "Try a shorter one, or ask without it.")
   );
 }
 

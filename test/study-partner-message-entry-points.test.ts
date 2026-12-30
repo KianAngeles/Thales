@@ -49,7 +49,7 @@ vi.mock("@/src/lib/supabase/server", () => ({
   createServerSupabaseClient: vi.fn(),
 }));
 vi.mock("@/src/features/usage/domain/estimates", () => ({
-  estimateChatTurn: vi.fn(),
+  estimateChatTurn: vi.fn(() => ({ credits: 1 })),
 }));
 vi.mock("@/src/features/usage/server/meter", () => ({
   beginMeteredTurn: mocks.beginMeteredTurn,

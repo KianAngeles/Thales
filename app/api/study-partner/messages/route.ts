@@ -376,12 +376,8 @@ export async function POST(request: NextRequest) {
   // window, and any attached document — none of which comes from the client
   // as a number it could shrink. A PDF read for this message counts at its
   // real pages, so this can be more than the line under the box said.
-  const estimate = estimateChatTurn({
-    message,
-    history,
-    document: documentContext,
-    navigation,
-  });
+  const sizes = { history, document: documentContext, navigation };
+  const estimate = estimateChatTurn({ message, ...sizes });
 
   let turn;
 
@@ -394,7 +390,10 @@ export async function POST(request: NextRequest) {
       estimate,
       storeChargedCredits: true,
       needsGemini: needsGemini(documentContext),
-      overWholeDay: documentContext && tooLongForOneMessage.bind(null, documentContext.hasPdfSource),
+      overWholeDay: documentContext && tooLongForOneMessage.bind(null, {
+        hasPdf: documentContext.hasPdfSource,
+        shortestCredits: estimateChatTurn({ message: "", ...sizes }).credits,
+      }),
     });
   } catch (error) {
     if (isUsageLimitError(error)) {

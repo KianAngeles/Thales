@@ -228,6 +228,36 @@ describe.each(Object.entries(places))("a message in %s", (place, ask) => {
       await expectNothingSpent();
     });
 
+    it("blames the question, not the PDF, when a simpler one would fit", async () => {
+      ais(whole(ANSWER));
+      await addPdf(300);
+      const { chatDocumentSize } = await import("@/src/features/usage/domain/estimates");
+      const { buildDocumentGroundingContext, documentGroundingSelect } = await import("@/src/features/documents/server/grounding");
+      const { tooLongLine } = await import("@/src/features/usage/domain/chat-message-price");
+      const row = await prisma.document.findUniqueOrThrow({ where: { id: "long" }, select: documentGroundingSelect });
+      const document = chatDocumentSize(await buildDocumentGroundingContext(row, supabase as never));
+      // So the line under the box shows a price here, and mustn't be contradicted.
+      expect(tooLongLine({ provider: "GEMINI", historyChars: 0, document }, 2_000)).toBeNull();
+
+      expect((await ask({ documentId: "long", message: "Compare REM and deep sleep." })).error)
+        .toMatch(/^This question needs about 2,0\d\d credits with this PDF, and a whole day is 2,000\. Nothing was spent\. Try a shorter or simpler question\.$/);
+      await expectNothingSpent();
+
+      if (place === "the server action") await expect(ask({ documentId: "long", message: "What is sleep?" })).rejects.toThrow("redirect ");
+      else expect((await ask({ documentId: "long", message: "What is sleep?" })).types).toContain("done");
+    });
+
+    it("says so even when Google's requests are used up, since waiting for them wouldn't help", async () => {
+      ais(whole(ANSWER));
+      await addPdf(700);
+      await prisma.document.update({ where: { id: "long" }, data: { extractedText: null, extractionStatus: "INSUFFICIENT" } });
+      const googleDay = await import("@/src/features/usage/server/gemini-day");
+      const spy = vi.spyOn(googleDay, "readGoogleAi").mockResolvedValue({ used: 40, share: 40, left: 0, leftForScans: 0, opensAt: new Date(Date.now() + 3_600_000) } as never);
+      expect((await ask({ documentId: "long" })).error).toMatch(SENTENCE);
+      expect(spy).toHaveBeenCalled();
+      await expectNothingSpent();
+    });
+
     it("answers when a raised allowance is enough", async () => {
       ais(whole(ANSWER));
       await addPdf(700);
