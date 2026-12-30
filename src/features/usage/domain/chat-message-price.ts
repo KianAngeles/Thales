@@ -1,5 +1,6 @@
 import type { AiProvider } from "@prisma/client";
 import { estimateUsage, type UsageEstimate } from "@/src/features/usage/domain/credits";
+import { DEFAULT_ALLOWANCE_CREDITS } from "@/src/features/usage/domain/limits";
 
 // What an ordinary chat message can cost, worked out from sizes alone, so the
 // line under the message box can follow the chat in the browser. The routes
@@ -55,4 +56,39 @@ const dearestMessage = "compare ``` ".padEnd(PRICED_MESSAGE_CHARS, "x");
  */
 export function chatMessagePrice(sizes: ChatTurnSizes) {
   return Math.ceil(estimateSizedChatTurn({ ...sizes, message: dearestMessage }).credits / 5) * 5;
+}
+
+/**
+ * The most a whole day can hold: the student's own allowance, or the standard
+ * one when today's is smaller, since tomorrow opens with that.
+ */
+export function wholeDayCredits(allowanceCredits = 0) {
+  return Math.max(allowanceCredits, DEFAULT_ALLOWANCE_CREDITS);
+}
+
+const attached = (hasPdf: boolean) => (hasPdf ? "PDF" : "document");
+
+/**
+ * Why a message can't be sent on any day because of what is attached to it.
+ * Waiting for the reset wouldn't help, so this doesn't suggest it.
+ */
+export function tooLongForOneMessage(hasPdf: boolean, credits: number, wholeDay: number) {
+  const number = (value: number) => value.toLocaleString("en-US");
+
+  return (
+    `This ${attached(hasPdf)} is too long for one message: it needs about ${number(credits)} credits, ` +
+    `and a whole day is ${number(wholeDay)}. Nothing was spent. ` +
+    (hasPdf ? "Try a shorter PDF, or ask without this one." : "Try a shorter one, or ask without it.")
+  );
+}
+
+/**
+ * The same in the line under the box, or null when some message would fit. The
+ * shortest one decides: the line's price is for a long message.
+ */
+export function tooLongLine(sizes: ChatTurnSizes, allowanceCredits: number | undefined) {
+  const fits = !sizes.document
+    || estimateSizedChatTurn({ ...sizes, message: "" }).credits <= wholeDayCredits(allowanceCredits);
+
+  return fits ? null : `This ${attached(sizes.document!.hasPdf)} is too long for one message.`;
 }

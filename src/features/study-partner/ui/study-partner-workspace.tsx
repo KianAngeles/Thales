@@ -12,7 +12,7 @@ import {
 } from "@/src/features/study-partner/ui/study-partner-composer";
 import { useMadeQuizzes } from "@/src/features/study-partner/ui/quiz-offer-action";
 import { recentMessagesChars } from "@/src/features/study-partner/domain/message";
-import { chatMessagePrice } from "@/src/features/usage/domain/chat-message-price";
+import { chatMessagePrice, tooLongLine } from "@/src/features/usage/domain/chat-message-price";
 import { StudyPartnerMessageThread } from "@/src/features/study-partner/ui/study-partner-message-thread";
 import {
   StudyContextHeader,
@@ -142,7 +142,7 @@ export function StudyPartnerWorkspace({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const { requireAuth, promptSignIn } = useSignInPrompt();
-  const { applyUsage } = useUsage();
+  const { applyUsage, usage } = useUsage();
 
   // Lives here (not in the composer) because the header and the prompts use
   // it too. It survives the moment a brand-new chat's first message completes
@@ -426,20 +426,23 @@ export function StudyPartnerWorkspace({
   // that broke off may or may not be in the saved chat, so the dearer counts.
   const thread = useMadeQuizzes(localMessages);
   const attachedSize = groundedDocumentId ? optionMap.get(groundedDocumentId)?.chatSize : null;
-  const messagePrice = useMemo(() => {
-    if (!messageProvider) return undefined;
+  const allowanceCredits = usage?.allowanceCredits;
+  const { messagePrice, tooLong } = useMemo(() => {
+    if (!messageProvider) return {};
     // A PDF that was just uploaded isn't in the list until the page refreshes.
-    if (attachedSize === undefined) return null;
+    if (attachedSize === undefined) return { messagePrice: null };
 
-    return chatMessagePrice({
+    const sizes = {
       provider: messageProvider,
       historyChars: Math.max(
         recentMessagesChars(thread),
         recentMessagesChars(thread.filter((message) => !message.brokenOff)),
       ),
       document: attachedSize,
-    });
-  }, [messageProvider, attachedSize, thread]);
+    };
+
+    return { messagePrice: chatMessagePrice(sizes), tooLong: tooLongLine(sizes, allowanceCredits) };
+  }, [messageProvider, attachedSize, thread, allowanceCredits]);
 
   const composer = (
     <StudyPartnerComposer
@@ -461,6 +464,7 @@ export function StudyPartnerWorkspace({
       sending={sending}
       sendError={sendError}
       messagePrice={messagePrice}
+      tooLong={tooLong}
       placeholder={
         contextDocument
           ? "Ask about this document…"

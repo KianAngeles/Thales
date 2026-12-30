@@ -8,16 +8,19 @@ const numberFormat = new Intl.NumberFormat("en-US");
 export function ChatMessagePriceLine({
   id,
   credits,
+  tooLong = null,
   className = "",
 }: {
   id: string;
   /** Null when it isn't known. */
   credits: number | null;
+  /** Said instead, when no message with this document could ever be sent. */
+  tooLong?: string | null | undefined;
   className?: string;
 }) {
   return (
     <p id={id} className={`min-h-[1lh] whitespace-nowrap text-center text-label tabular-nums text-faint ${className}`}>
-      {credits === null ? null : `Each message: up to about ${numberFormat.format(credits)} credits`}
+      {credits === null ? null : tooLong ?? `Each message: up to about ${numberFormat.format(credits)} credits`}
     </p>
   );
 }

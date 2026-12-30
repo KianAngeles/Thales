@@ -3,6 +3,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { AiProvider, type UsageFeature } from "@prisma/client";
+import { wholeDayCredits } from "@/src/features/usage/domain/chat-message-price";
 import { creditsFor, type UsageEstimate } from "@/src/features/usage/domain/credits";
 import { geminiRefusalMessage, refusalFor, type GeminiRefusal } from "@/src/features/usage/domain/gemini-day";
 import { RESERVATION_TTL_MS } from "@/src/features/usage/domain/limits";
@@ -281,6 +282,11 @@ type MeteredTurnInput = {
    */
   needsGemini?: { scannedPdf: boolean } | null;
   /**
+   * What to say when the hold is more than a whole day, so that no reset would
+   * help. Left out, the usual sentence asks the student to wait.
+   */
+  overWholeDay?: ((credits: number, wholeDay: number) => string) | undefined;
+  /**
    * When the student's request began (`Date.now()`). The host counts from
    * there, so everything before the turn takes from the job's four minutes, and
    * so do earlier turns of the same request.
@@ -307,6 +313,17 @@ export async function beginMeteredTurn(input: MeteredTurnInput): Promise<Metered
     // is made, so a reading that is a moment old or missing does no harm.
     readGoogleAi(input.userId),
   ]);
+
+  // First, because waiting for Google or for the reset changes nothing here.
+  const wholeDay = wholeDayCredits(period.allowanceCredits);
+  if (input.overWholeDay && hold > wholeDay) {
+    throw new UsageLimitError(
+      await readUsageSnapshot({ userId: input.userId, timeZone: input.timeZone }),
+      "requestTooLarge",
+      hold,
+      input.overWholeDay(hold, wholeDay),
+    );
+  }
 
   const limitError = async (refusal: GeminiRefusal, scannedPdf: boolean) => new UsageLimitError(
     await readUsageSnapshot({ userId: input.userId, timeZone: input.timeZone }),

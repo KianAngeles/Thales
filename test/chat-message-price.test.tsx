@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The line under each chat box. What the server sends for it, and that no real
 // hold passes it, is in test/chat-message-price-server.test.ts.
 
-const mocks = vi.hoisted(() => ({ search: "", refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ search: "", refresh: vi.fn(), allowanceCredits: 2_000 }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/library",
@@ -19,7 +19,7 @@ vi.mock("@/src/features/auth/ui/sign-in-prompt", () => ({
   useSignInPrompt: () => ({ requireAuth: () => true, promptSignIn: vi.fn() }),
 }));
 vi.mock("@/src/features/usage/ui/usage-context", () => ({
-  useUsage: () => ({ applyUsage: vi.fn(), usage: { remainingCredits: 900 } }),
+  useUsage: () => ({ applyUsage: vi.fn(), usage: { remainingCredits: 900, allowanceCredits: mocks.allowanceCredits } }),
 }));
 vi.mock("@/src/features/study-partner/actions/study-partner", () => ({
   sendStudyPartnerMessageAction: vi.fn(), renameStudyPartnerSessionAction: vi.fn(), deleteStudyPartnerSessionAction: vi.fn(),
@@ -51,7 +51,7 @@ let widget: Record<string, unknown>;
 const requests = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url));
 
 beforeEach(() => {
-  mocks.search = "";
+  Object.assign(mocks, { search: "", allowanceCredits: 2_000 });
   Element.prototype.scrollIntoView = vi.fn();
   events = [
     { type: "chunk", text: "y".repeat(9_000) },
@@ -291,6 +291,49 @@ describe("the small window", () => {
     const box = await open();
     expect(screen.queryByText(LINE)).toBeNull();
     expect(box.getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("a document too long for one message", () => {
+  const PAGE = 520 * 4;
+  const tooLong = { chars: 700 * PAGE, hasPdf: true };
+  const TOO_LONG = "This PDF is too long for one message.";
+  const page = async (size: { chars: number; hasPdf: boolean }) => {
+    mocks.search = "documentId=a";
+    const given = { sessions: [], attachmentOptions: [option("a", "Handbook", size)], askAboutSelection: false, preferredProvider: "GEMINI", messageProvider: "GEMINI" };
+    await act(async () => { render(<StudyPartnerWorkspace {...given as unknown as ComponentProps<typeof StudyPartnerWorkspace>} />); });
+    return document.getElementById("study-partner-message-input")!;
+  };
+  const window = async (size: { chars: number; hasPdf: boolean }) => {
+    Object.assign(widget, { documentId: "a", documentTitle: "Handbook", messagePricing: { provider: "GEMINI", navigationChars: 6_000, document: size } });
+    await act(async () => { render(<ChatWidget variant="inline" document={{ id: "a", title: "Handbook", chatSize: size }} preferredProvider="GEMINI" />); });
+    return screen.getByRole("textbox", { name: "Message Thales" });
+  };
+
+  describe.each([["the Study Partner page", page], ["the small window", window]])("in %s", (_, open) => {
+    it("is named under the box instead of a price no day could pay", async () => {
+      const box = await open(tooLong);
+      const line = screen.getByText(TOO_LONG);
+      expect(box.getAttribute("aria-describedby")!.split(" ")).toContain(line.id);
+      expect(screen.queryByText(LINE)).toBeNull();
+    });
+
+    it("isn't called a PDF when it is typed notes", async () => {
+      await open({ ...tooLong, hasPdf: false });
+      expect(screen.getByText("This document is too long for one message.")).toBeTruthy();
+    });
+
+    it("keeps its price when a raised allowance is enough", async () => {
+      mocks.allowanceCredits = 9_000;
+      shown(await open(tooLong));
+    });
+
+    it("keeps its price while a short message would still fit, whatever today's allowance", async () => {
+      mocks.allowanceCredits = 1_000;
+      const nearly = { chars: 325 * PAGE, hasPdf: true };
+      expect(priceOf(0, nearly)).toBeGreaterThan(2_000);
+      shown(await open(nearly));
+    });
   });
 });
 
