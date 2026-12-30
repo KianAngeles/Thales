@@ -19,7 +19,7 @@ Google's free AI allows 500 requests a day, 15 a minute and 250,000 tokens a min
 - The day is Google's: it starts at midnight in California, which is afternoon in the Philippines. (**My call:** the student's share follows the same day.)
 - Counted before each request, so two students can't both take the last one. If Google itself says the day is used up, the count closes until the next day. A refusal for the minute never closes it: Groq answers that one.
 - When a student's share or the day is used up, Groq answers instead, as today. Only a scanned PDF has to wait, and says until when.
-- Settings: `Google AI: 3 of your 60 used today. Thales has 417 left for everyone.` The number for everyone leaves out the 30 that are kept.
+- Settings: `Google AI: 3 of your 40 used today. Thales has 417 left for everyone.` The number for everyone leaves out the 30 that are kept.
 
 **Chat names** come from the first message. No AI. The privacy page loses the words `names a new chat,`.
 

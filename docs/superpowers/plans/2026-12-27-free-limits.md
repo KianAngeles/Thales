@@ -18,8 +18,8 @@
 - Charges, prices shown first, free failures and the credits themselves work as today, except the two changes in Task 2A, the price per page in Task 3, and ordinary chat messages (added 2026-12-29): each holds the price the server works out for that exact message, and is never charged above it. The line under the box stays a guide.
 - New tables get the same locks as the others: row security on, no grants for `anon` and `authenticated`.
 - Students read "Google AI", not "Gemini", in the new sentences. Copy, exact:
-  - Settings and the usage panel: `Google AI: 3 of your 60 used today. Thales has 417 left for everyone.` The numbers come from the settings; the 30 kept ones aren't in "left for everyone".
-  - Share used: `You've used your 60 Google AI requests for today. Only Google's AI can read this scanned PDF. Try again after 4:00 PM.`
+  - Settings and the usage panel: `Google AI: 3 of your 40 used today. Thales has 417 left for everyone.` The numbers come from the settings; the 30 kept ones aren't in "left for everyone".
+  - Share used: `You've used your 40 Google AI requests for today. Only Google's AI can read this scanned PDF. Try again after 4:00 PM.`
   - Day used: `Google's free AI is used up for today. Only it can read this scanned PDF. Try again after 4:00 PM.`
   - The time is the student's own, with the day when it isn't today.
 - Ask kian before applying the migration. No new packages. No AI calls and no credits; only Google's `countTokens`, on made-up PDFs.
