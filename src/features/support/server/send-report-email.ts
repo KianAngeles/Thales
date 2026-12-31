@@ -18,7 +18,11 @@ const SUBJECT_LENGTH = 60;
 const answerSchema = z.object({
   success: z.boolean(),
   errors: z.array(z.object({ code: z.number() })).catch([]),
-  result: z.object({ permanent_bounces: z.array(z.unknown()) }).nullable().catch(null),
+  result: z.object({
+    permanent_bounces: z.array(z.unknown()).catch([]),
+    // Not always there.
+    suppressed_recipients: z.array(z.unknown()).catch([]),
+  }).nullable().catch(null),
 });
 
 /** The first characters on one line, never half of an emoji. */
@@ -75,11 +79,11 @@ export async function sendReportEmail(report: ProblemReport, student: { email: s
       },
     );
     const answer = readAnswer(await response.text());
-    // A 200 can still say that the address refused it.
-    const bounced = Boolean(answer?.result?.permanent_bounces.length);
+    // A 200 can still say that the address refused it, or that Cloudflare dropped it.
+    const undelivered = Boolean(answer?.result?.permanent_bounces.length || answer?.result?.suppressed_recipients.length);
 
-    if (!response.ok || !answer?.success || bounced) {
-      log.error(bounced ? "a report email bounced" : "Cloudflare did not send a report email", {
+    if (!response.ok || !answer?.success || undelivered) {
+      log.error(undelivered ? "a report email bounced or was dropped" : "Cloudflare did not send a report email", {
         status: response.status,
         codes: answer?.errors.map(({ code }) => code) ?? [],
       });

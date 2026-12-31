@@ -369,6 +369,8 @@ describe("the email", () => {
     ["puts words where a code goes", () => answer({ success: false, errors: [{ code: WORDS }] }, 400), { status: 400, codes: [] }],
     ["sends it elsewhere", () => new Response(null, { status: 302, headers: { location: "https://elsewhere.test" } }), { status: 302, codes: [] }],
     ["says the address bounced", () => accepted({ delivered: [], permanent_bounces: ["kian@example.test"] }), { status: 200, codes: [] }],
+    ["drops the address, with nothing about a bounce", () => accepted({ delivered: [], suppressed_recipients: ["kian@example.test"] }), { status: 200, codes: [] }],
+    ["drops the address, and says no more", () => answer({ success: true, errors: [], result: { suppressed_recipients: ["kian@example.test"] } }), { status: 200, codes: [] }],
   ])("is logged, not told to the student, when Cloudflare %s", async (_what, respond, context) => {
     cloudflare = respond;
     await expect(send()).resolves.toEqual({ ok: true });
