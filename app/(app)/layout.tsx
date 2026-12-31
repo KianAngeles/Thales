@@ -6,6 +6,7 @@ import { SignInPromptProvider } from "@/src/features/auth/ui/sign-in-prompt";
 import { TimeZoneSync } from "@/src/ui/app/time-zone-sync";
 import { UsageProvider } from "@/src/features/usage/ui/usage-context";
 import { resolveAppShellViewer } from "@/src/server/auth/session";
+import { sweepOldReportsLater } from "@/src/features/support/server/reports";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { listStudyPartnerSessionsForCurrentUser } from "@/src/features/study-partner/server/sessions";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
@@ -31,6 +32,9 @@ export default async function AppShellLayout({
   ]);
 
   const appUser = viewer.status === "signedIn" ? viewer.appUser : null;
+
+  // Here, so old reports go even if nobody sends another one.
+  if (appUser) sweepOldReportsLater();
 
   // Read after the viewer rather than alongside it: an anonymous visitor
   // has no allowance to read, and opening a period for one would create a

@@ -15,7 +15,7 @@ const subject = "Problem in Thales";
 export const PLAIN_REPORT_LINK = mailto({ subject });
 
 /** "31 Dec 2026, 3:40 PM (Asia/Manila)". */
-function formatTime(time: Date, zone: string) {
+export function formatTime(time: Date, zone: string | null) {
   const timeZone = resolveTimeZone(zone);
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -29,6 +29,11 @@ function formatTime(time: Date, zone: string) {
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((each) => each.type === type)!.value;
 
   return `${part("day")} ${part("month")} ${part("year")}, ${part("hour")}:${part("minute")} ${part("dayPeriod")} (${timeZone})`;
+}
+
+/** A query or hash can hold private words. */
+export function withoutQuery(path: string) {
+  return path.split(/[?#]/, 1)[0];
 }
 
 export function reportLink({
@@ -51,8 +56,7 @@ export function reportLink({
     "",
     "",
     "---",
-    // A query or hash can hold private words.
-    `Page: ${path.split(/[?#]/, 1)[0]}`,
+    `Page: ${withoutQuery(path)}`,
     `Time: ${formatTime(time, timeZone)}`,
     ...(reference ? [`Reference: ${reference}`] : []),
     ...(messageId ? [`Reply: ${messageId}`] : []),

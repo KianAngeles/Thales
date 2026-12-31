@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 27 December 2026
+Last updated 31 December 2026
 
 **In short**
 
@@ -21,6 +21,7 @@ I'm Kian Angeles, a student in the Philippines. I made Thales, I run it alone, a
 | Your PDFs and the text in them, notes, summaries, flashcards, quizzes, scores, chats and research | To give you your work when you come back |
 | When you study and how many credits you use | For your streak, your progress and the daily limits |
 | Replies you flag, with your question and note | So I can find and fix bad answers |
+| Problems you report, with the page, the time and your email address | So I can fix them and answer you |
 | The date you agreed to these pages, and which version | To show that you agreed |
 | Error reports and connection details, such as your IP address | To fix problems and stop abuse |
 
@@ -36,6 +37,7 @@ Thales uses cookies to keep you signed in and remember how it looks. Your browse
 | Groq | The same, but as text only, when it reads papers, when you choose it, or when Gemini can't answer |
 | Supabase | Stores your account, files and work |
 | Vercel | Runs the website |
+| Cloudflare | Carries email sent to thales@kianangeles.dev, and the problems you report, to my Gmail |
 | Google sign-in | Knows that you signed in to Thales |
 | Paper search services: OpenAlex, Crossref, Semantic Scholar, arXiv, Europe PMC and Unpaywall, and the websites that hold open papers | Your search words, or which paper is needed, but not your name or email |
 
@@ -53,11 +55,12 @@ Thales doesn't send your name or email to either AI. They can still see any name
 
 ## What I can see
 
-I run the database, so I can technically open what's in it. I only do that to fix a problem, look at a reply you flagged, or stop abuse. Other students can't see your work.
+I run the database, so I can technically open what's in it. I only do that to fix a problem, look at a reply you flagged or a problem you reported, or stop abuse. Other students can't see your work.
 
 ## How long it's kept
 
 - **Your work and account:** until you delete them.
+- **Problems you report:** 6 months, or until you delete your account. The email copy stays in my Gmail until I delete it.
 - **Chats in the small window:** hidden 24 hours after your last message, and deleted the next time anyone opens the small window after that.
 - **If I remove your access:** until you ask me to delete your work, or 6 months at most.
 - **After you delete:** it's gone from Thales. Logs at the hosting companies may last a little longer. A few technical records of uploads, sign-ins and usage limits can stay for a while, without your name, email or file names.

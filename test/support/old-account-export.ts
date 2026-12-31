@@ -21,6 +21,7 @@ export async function buildOldExport(prisma: PrismaClient, userId: string) {
     researchArtifacts,
     researchSections,
     chatReplyFlags,
+    problemReports,
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -127,6 +128,12 @@ export async function buildOldExport(prisma: PrismaClient, userId: string) {
         createdAt: true,
       },
     }),
+    // Added since: the problems they reported.
+    prisma.problemReport.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      select: { text: true, path: true, reference: true, messageId: true, createdAt: true },
+    }),
   ]);
 
   return {
@@ -152,5 +159,6 @@ export async function buildOldExport(prisma: PrismaClient, userId: string) {
     researchArtifacts,
     researchSections,
     chatReplyFlags,
+    problemReports,
   };
 }

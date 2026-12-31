@@ -464,6 +464,8 @@ describe("nothing is left out", () => {
     "createCollectionAction", "createFlashcardDeckAction", "resetFlashcardSchedulingAction", "createResearchProjectAction", "startPdfUploadAction",
     "updateDisplayNameAction", "changePasswordAction", "unlinkGoogleAction", "syncTimeZoneAction", "updatePreferenceAction",
     "clearChatHistoryAction", "deleteStudyDataAction", "deleteAccountAction",
+    // Its reply id opens nothing: it is only saved as text, for the owner.
+    "sendReportAction",
   ];
   // Nobody but the owner of Thales may call these: test/invited-students.test.tsx.
   const ownerOnly = ["inviteStudentsAction", "removeInviteAction"];

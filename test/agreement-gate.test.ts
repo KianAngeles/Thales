@@ -21,7 +21,7 @@ import { createDatabase } from "./support/database";
 // A full run on a busy computer can take more than the usual 5 seconds.
 vi.setConfig({ testTimeout: 20_000 });
 
-const VERSION = "2026-12-25";
+const VERSION = "2026-12-31";
 const STEP = "/onboarding";
 
 const mocks = vi.hoisted(() => ({
@@ -735,7 +735,7 @@ describe("a visitor who isn't signed in", () => {
 
 describe("the agreed words", () => {
   it.each([
-    ["privacy", "802ecc00367363bca27ab95d805532ea4db9b2e4a8947fb936256589992ca7a0"],
+    ["privacy", "64cd8518633f7e027c4b1b8cc3e210e511fc46b4495c935f73983cd5a4b31154"],
     ["terms", "e362383e6d1af2348b531b1aff4530a220814ca4765f5a341f372090858696b8"],
   ])("haven't changed since this version: %s", (name, print) => {
     const text = readFileSync(`docs/legal/${name}.md`, "utf8").replace(/\r\n/g, "\n");

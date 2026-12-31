@@ -1,7 +1,7 @@
 // Who may use Thales: accounts that are set up and agreed to these terms.
 
 /** Change it when the terms or the privacy page change, to ask everyone again. */
-export const AGREEMENT_VERSION = "2026-12-25";
+export const AGREEMENT_VERSION = "2026-12-31";
 
 export type AgreementFields = {
   onboardingCompleted: boolean;

@@ -76,6 +76,13 @@ const schema = z.object({
   // Who may use Thales. Any text passes, so a bad value can't stop the app.
   inviteOnly: z.string().trim().toLowerCase().optional(),
   ownerEmail: z.string().trim().toLowerCase().optional(),
+
+  // Where problem reports are emailed. Without all four, they are only saved.
+  // Any text passes here too.
+  cloudflareAccountId: z.string().trim().optional(),
+  cloudflareEmailToken: z.string().trim().optional(),
+  reportFromEmail: z.string().trim().optional(),
+  reportToEmail: z.string().trim().optional(),
 }).transform((values) => {
   if (values.geminiScannedReserve < values.geminiDailyRequests) return values;
 
@@ -124,6 +131,11 @@ const parsed = schema.safeParse({
 
   inviteOnly: process.env.INVITE_ONLY,
   ownerEmail: process.env.OWNER_EMAIL,
+
+  cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID,
+  cloudflareEmailToken: process.env.CLOUDFLARE_EMAIL_TOKEN,
+  reportFromEmail: process.env.REPORT_FROM_EMAIL,
+  reportToEmail: process.env.REPORT_TO_EMAIL,
 });
 
 if (!parsed.success) {

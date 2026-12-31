@@ -142,7 +142,7 @@ describe("the account export", () => {
 
     // The filter is in the `where` clause, not applied to the rows afterwards:
     // for the lists of ids, and again for the records.
-    expect(indexes()).toHaveLength(19);
+    expect(indexes()).toHaveLength(20);
     for (const { sql, values } of indexes()) {
       expect(sql).toMatch(/WHERE [tp]\."userId" = /);
       expect(values).toContain("user-1");

@@ -143,6 +143,7 @@ describe("the links in the text", () => {
   it("go where they say", async () => {
     expect(await links(PrivacyPage)).toEqual([
       ["thales@kianangeles.dev", "mailto:thales@kianangeles.dev"],
+      ["thales@kianangeles.dev", "mailto:thales@kianangeles.dev"],
       ["privacy.gov.ph", "https://privacy.gov.ph"],
     ]);
     expect(await links(TermsPage)).toEqual([
@@ -159,9 +160,9 @@ describe("what the Privacy page says about Groq", () => {
 
     expect(words(row.querySelectorAll("td")[1]!))
       .toBe("The same, but as text only, when it reads papers, when you choose it, or when Gemini can't answer");
-    expect(words(page.querySelector("main"))).toContain("Last updated 27 December 2026");
-    // Groq only gets less than before, so nobody has to agree again.
-    expect(AGREEMENT_VERSION).toBe("2026-12-25");
+    expect(words(page.querySelector("main"))).toContain("Last updated 31 December 2026");
+    // Problem reports are new on it, so everyone agrees again.
+    expect(AGREEMENT_VERSION).toBe("2026-12-31");
   });
 });
 
