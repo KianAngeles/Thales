@@ -7,19 +7,6 @@ import {
   reportLink,
 } from "@/src/features/support/domain/report-link";
 
-/**
- * Some browsers fire beforeunload for an email link, though the page stays, and
- * unsaved work would then ask before leaving. Hides that one event. The timer is
- * for browsers that fire none, so that a real leave still asks.
- */
-function hideOwnLeave() {
-  const hide = (event: Event) => event.stopImmediatePropagation();
-
-  // Capture comes before the guards, which listen on the window too.
-  window.addEventListener("beforeunload", hide, { capture: true, once: true });
-  window.setTimeout(() => window.removeEventListener("beforeunload", hide, true), 1000);
-}
-
 // Also drawn on the global error page: no router, no context, no styles of its own.
 export function ReportProblemLink({
   label = "Report a problem",
@@ -45,7 +32,6 @@ export function ReportProblemLink({
       reference,
       messageId,
     });
-    hideOwnLeave();
   }
 
   const link = (

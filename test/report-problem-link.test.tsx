@@ -21,8 +21,8 @@ const hear = (event: Event) => {
 
 beforeEach(() => {
   takenOver = followed = undefined;
-  // Not everything: that also swaps out Intl, and the zone below with it.
-  vi.useFakeTimers({ now, toFake: ["Date", "setTimeout", "clearTimeout"] });
+  // Only the date: faking everything also swaps out Intl, and the zone below with it.
+  vi.useFakeTimers({ now, toFake: ["Date"] });
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
     timeZone: "America/New_York",
   } as Intl.ResolvedDateTimeFormatOptions);
@@ -32,8 +32,6 @@ beforeEach(() => {
 
 afterEach(() => {
   window.removeEventListener("click", hear);
-  // A click hides the next beforeunload for a moment, also from the next test.
-  vi.runAllTimers();
   vi.useRealTimers();
   cleanup();
 });
@@ -58,6 +56,20 @@ describe("the report link", () => {
     expect(followed).toBe(expected("/documents/abc"));
     expect(followed).not.toMatch(/secret|private/);
     expect(takenOver).toBe(false);
+  });
+
+  // Webmail can open in this same tab, which is a real leave.
+  it("lets unsaved work ask before leaving, right after a click", () => {
+    const guard = (event: Event) => event.preventDefault();
+    window.addEventListener("beforeunload", guard);
+    render(<ReportProblemLink />);
+
+    fireEvent.click(anchor());
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    window.removeEventListener("beforeunload", guard);
+
+    expect(leaving.defaultPrevented).toBe(true);
   });
 
   it("builds a new address on each click, also after a re-render", () => {
@@ -109,70 +121,5 @@ describe("the report link", () => {
     expect(container.querySelector("small")?.textContent).toBe(note);
     // No class: the global error page has only its own stylesheet.
     expect(container.querySelectorAll("[class], [style]")).toHaveLength(0);
-  });
-});
-
-// Opening an email app fires beforeunload in some browsers, though the page
-// stays. Unsaved work asks before leaving on that event.
-describe("unsaved work", () => {
-  const asked = vi.fn((event: Event) => event.preventDefault());
-  /** The browser's own event. True when a guard would show "Leave site?". */
-  const leave = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-
-  beforeEach(() => {
-    asked.mockClear();
-    window.addEventListener("beforeunload", asked);
-  });
-  afterEach(() => window.removeEventListener("beforeunload", asked));
-
-  it("asks nothing for the link's own event, and asks again for the next one", () => {
-    render(<ReportProblemLink />);
-    expect(leave()).toBe(true);
-    asked.mockClear();
-
-    fireEvent.click(anchor());
-    expect(leave()).toBe(false);
-    expect(asked).not.toHaveBeenCalled();
-
-    expect(leave()).toBe(true);
-    expect(asked).toHaveBeenCalledOnce();
-  });
-
-  it("asks again after a moment, in a browser that fires no event for an email link", () => {
-    render(<ReportProblemLink />);
-    fireEvent.click(anchor());
-    vi.advanceTimersByTime(1000);
-
-    expect(leave()).toBe(true);
-  });
-
-  it("asks nothing for either of two quick clicks, and then asks again", () => {
-    render(<ReportProblemLink />);
-    fireEvent.click(anchor());
-    fireEvent.click(anchor());
-
-    expect([leave(), leave(), leave()]).toEqual([false, false, true]);
-  });
-
-  it("leaves nothing behind when two quick clicks fire one event, or none", () => {
-    render(<ReportProblemLink />);
-    for (const events of [1, 0]) {
-      fireEvent.click(anchor());
-      fireEvent.click(anchor());
-      for (let event = 0; event < events; event += 1) expect(leave()).toBe(false);
-      vi.advanceTimersByTime(1000);
-
-      expect(leave()).toBe(true);
-    }
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("still works when the link goes away on the click, as in a menu", () => {
-    const { unmount } = render(<ReportProblemLink />);
-    fireEvent.click(anchor());
-    unmount();
-
-    expect(leave()).toBe(false);
-    expect(leave()).toBe(true);
   });
 });
