@@ -79,6 +79,8 @@ function buildReplySelectionPrompt(selectedText: string) {
 
 type LocalMessage = {
   id: string;
+  /** The id the reply was saved with. `id` stays, so the reply isn't drawn anew. */
+  savedId?: string;
   role: "USER" | "ASSISTANT";
   content: string;
   createdAt: Date | string;
@@ -334,6 +336,13 @@ export function StudyPartnerWorkspace({
             applyUsage(event.usage);
           } else if (event.type === "done") {
             doneEvent = event;
+            setLocalMessages((previous) =>
+              previous.map((existing) =>
+                existing.id === assistantMessageId
+                  ? { ...existing, savedId: event.messageId }
+                  : existing,
+              ),
+            );
           }
         }
 

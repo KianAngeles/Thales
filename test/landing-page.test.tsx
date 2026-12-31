@@ -106,6 +106,7 @@ describe("the page, before any JavaScript", () => {
       ["Sign in", "/login"],
       ["Privacy", "/privacy"],
       ["Terms", "/terms"],
+      ["Report a problem", "mailto:thales@kianangeles.dev?subject=Problem%20in%20Thales"],
     ]);
     for (const id of ["features", "film", "questions"]) expect(page.querySelectorAll(`#${id}`)).toHaveLength(1);
     expect(page.querySelector("#film video")).not.toBeNull();
@@ -239,6 +240,16 @@ describe("the page's styles", () => {
     const link = css.match(/^\.navLink \{([^}]*)\}/m)![1];
     expect(link).toMatch(/min-width: 44px;/);
     expect(link).toMatch(/min-height: 44px;/);
+  });
+
+  // Whether it fits on one line can only be seen in a browser.
+  it("let the report link reach past its narrow column, as the design file does", () => {
+    const page = serverPage().querySelector('footer a[href^="mailto:"]')!;
+    const drawn = [...design.querySelectorAll<HTMLElement>("footer a")].find((a) => words(a) === "Report a problem")!;
+
+    expect(page.className).toContain("footerLinkLong");
+    expect(css).toMatch(/^\.footerLinkLong \{[^}]*margin-right: -20px;/m);
+    expect(drawn.style.marginRight).toBe("-20px");
   });
 
   it("animate only transform, opacity and the thread's dash", () => {

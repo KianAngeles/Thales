@@ -308,18 +308,51 @@ describe("asking for a quiz", () => {
     for (const saved of await fullPage(asked.of("done")!.sessionId as string)) expect(saved.quizOffer ?? null).toBeNull();
   });
 
-  it("looks its reply up again only for an offer, not for an ordinary answer", async () => {
+  it("never looks its reply up again, for an ordinary answer or an offer", async () => {
     answer = () => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "Hi." }] } }] })}\n\n`);
     await addDocument({ id: "doc" });
     const create = vi.spyOn(prisma.chatSession, "create");
     const update = vi.spyOn(prisma.chatSession, "update");
     const sessionId = (await ask("Hello", { documentId: "doc" })).of("done")!.sessionId as string;
     await ask("Hello again", { documentId: "doc", sessionId });
+    await offerFor("Quiz me", { documentId: "doc", sessionId });
 
     expect(await create.mock.results[0]!.value).toEqual({ id: sessionId });
     expect(await update.mock.results[0]!.value).toEqual({ id: sessionId });
+    expect(await update.mock.results[1]!.value).toEqual({ id: sessionId });
     create.mockRestore();
     update.mockRestore();
+  });
+
+  it.each([
+    ["an ordinary answer", "Hello", "WORKSPACE"],
+    ["an ordinary answer in the small window", "Hello", "WIDGET"],
+    ["an offer", "Quiz me", "WORKSPACE"],
+    ["an offer in the small window", "Quiz me", "WIDGET"],
+    ["a quiz request it can't meet", "Quiz me on Biology", "WORKSPACE"],
+  ])("ends %s with the saved reply's id, in a new chat and an open one", async (_, message, surface) => {
+    answer = () => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "Hi." }] } }] })}\n\n`);
+    const attached = message !== "Quiz me on Biology";
+    if (attached) await addDocument({ id: "doc" });
+    const extra = { surface, ...(attached && { documentId: "doc" }) };
+    const first = (await ask(message, extra)).of("done")!;
+    const sessionId = first.sessionId as string;
+    const second = (await ask(message, { ...extra, sessionId })).of("done")!;
+    const saved = (await messagesOf(sessionId)).filter(({ role }) => role === "ASSISTANT");
+
+    expect(saved.map(({ id }) => id)).toEqual([first.messageId, second.messageId]);
+  });
+
+  it("keeps the message before its reply when both have the same time", async () => {
+    answer = () => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "Hi." }] } }] })}\n\n`);
+    // Enough turns that ids in no order would show.
+    for (let turn = 0; turn < 8; turn += 1) {
+      const sessionId = (await ask("Hello", { surface: "WIDGET" })).of("done")!.sessionId as string;
+      await prisma.chatMessage.updateMany({ where: { sessionId }, data: { createdAt: new Date() } });
+
+      expect((await fullPage(sessionId)).map(({ content }) => content)).toEqual(["Hello", "Hi."]);
+      expect((await smallWindow()).map(({ content }) => content)).toEqual(["Hello", "Hi."]);
+    }
   });
 
   it.each([

@@ -18,8 +18,9 @@ import {
 } from "@/src/server/auth/session";
 
 // Messages created in the same turn share one createdAt (Postgres now()
-// is stable per transaction), so id — a monotonically increasing cuid —
-// breaks ties and keeps chronological order correct.
+// is stable per transaction), so id breaks ties and keeps chronological order
+// correct: a rising cuid, or one that ends in -1 for the message and -2 for
+// its reply.
 export const mostRecentMessageFirst: Prisma.ChatMessageOrderByWithRelationInput[] = [
   { createdAt: "desc" },
   { id: "desc" },

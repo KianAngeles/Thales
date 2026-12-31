@@ -16,6 +16,7 @@ import {
   useMadeQuizzes,
 } from "@/src/features/study-partner/ui/quiz-offer-action";
 import { ReplyProviderBadge } from "@/src/features/study-partner/ui/reply-provider-badge";
+import { ReportReplyLink } from "@/src/features/study-partner/ui/report-reply-link";
 import {
   shownReply,
   StudyPartnerMarkdown,
@@ -85,6 +86,8 @@ function resizeWidgetTextarea(textarea: HTMLTextAreaElement) {
 
 type WidgetMessage = {
   id: string;
+  /** The id the reply was saved with. `id` stays, so the reply isn't drawn anew. */
+  savedId?: string;
   role: "USER" | "ASSISTANT";
   content: string;
   model?: string | null;
@@ -454,6 +457,13 @@ export function ChatWidget({
         } else if (event.type === "done") {
           setSessionId(event.sessionId);
           setDocumentTitle(event.documentTitle);
+          setMessages((previous) =>
+            previous.map((existing) =>
+              existing.id === assistantId
+                ? { ...existing, savedId: event.messageId }
+                : existing,
+            ),
+          );
         }
       }
     } catch (streamError) {
@@ -613,6 +623,7 @@ export function ChatWidget({
                   degradedGrounding={message.degradedGrounding}
                   preferredProvider={preferredProvider}
                 />
+                <ReportReplyLink message={message} className="-ml-1 mt-1" />
               </>
             ) : (
               <TypingIndicator />

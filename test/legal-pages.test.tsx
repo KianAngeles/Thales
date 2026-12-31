@@ -118,7 +118,7 @@ describe.each(pages)("$path", ({ path, file, open, metadata, title }) => {
     levels.forEach((level, index) => expect(level - (levels[index - 1] ?? 0)).toBeLessThanOrEqual(1));
   });
 
-  it("starts with a skip link, and links to both pages from its footer", async () => {
+  it("starts with a skip link, and links to both pages and the report email from its footer", async () => {
     const page = inLayout(await open());
     const skip = page.querySelector("a")!;
 
@@ -127,6 +127,7 @@ describe.each(pages)("$path", ({ path, file, open, metadata, title }) => {
     expect([...page.querySelectorAll("footer a")].map((a) => [words(a), a.getAttribute("href")])).toEqual([
       ["Privacy", "/privacy"],
       ["Terms", "/terms"],
+      ["Report a problem", "mailto:thales@kianangeles.dev?subject=Problem%20in%20Thales"],
     ]);
   });
 

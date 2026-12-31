@@ -28,6 +28,8 @@ export type StudyPartnerStreamEvent =
   | {
       type: "done";
       sessionId: string;
+      /** The saved reply's id. Without it, the reply can't be reported. */
+      messageId?: string;
       sessionTitle: string;
       documentId: string | null;
       documentTitle: string | null;

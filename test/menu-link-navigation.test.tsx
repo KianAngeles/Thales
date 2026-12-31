@@ -49,7 +49,7 @@ vi.mock("@/src/features/documents/ui/detail/regenerate-all-dialog", () => ({
   RegenerateAllStatus: () => null,
 }));
 
-import { Menu, MenuLinkItem } from "@/src/ui/menu";
+import { Menu, MenuItem, MenuLinkItem } from "@/src/ui/menu";
 import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
 import { DocumentDetailHeader } from "@/src/features/documents/ui/detail/document-detail-header";
 
@@ -116,6 +116,39 @@ describe("MenuLinkItem", () => {
 
     expect(item.hasAttribute("data-client-navigation")).toBe(false);
     expect(item.hasAttribute("download")).toBe(true);
+  });
+});
+
+describe("focus when an item closes the menu", () => {
+  /** Opens the menu, presses its item, and says whether the click was cancelled. */
+  function press(item: React.ReactNode) {
+    render(<Menu trigger={<span>More</span>} triggerLabel="More actions">{item}</Menu>);
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(trigger);
+    const pressed = screen.getByRole("menuitem");
+    expect(document.activeElement).toBe(pressed);
+    let cancelled: boolean | undefined;
+    // Last to hear the click. Stops jsdom from trying to follow the address.
+    window.addEventListener("click", (event) => { cancelled = event.defaultPrevented; event.preventDefault(); }, { once: true });
+    fireEvent.click(pressed);
+
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    return { trigger, cancelled };
+  }
+
+  it("goes back to the trigger for an email link, which is still followed", () => {
+    const { trigger, cancelled } = press(<a role="menuitem" href="mailto:someone@example.test">Write</a>);
+
+    expect(document.activeElement).toBe(trigger);
+    expect(cancelled).toBe(false);
+  });
+
+  it.each([
+    ["a page", <MenuLinkItem key="page" href="/documents">Documents</MenuLinkItem>],
+    ["a file", <MenuLinkItem key="file" href="/api/export" native>Export</MenuLinkItem>],
+    ["an action", <MenuItem key="action" onSelect={() => {}}>Rename</MenuItem>],
+  ])("is left alone for %s", (_, item) => {
+    expect(document.activeElement).not.toBe(press(item).trigger);
   });
 });
 
