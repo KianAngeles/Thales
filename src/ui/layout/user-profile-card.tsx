@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOutAction } from "@/src/features/auth/actions/auth";
 import { displayNameOrEmail } from "@/src/features/settings/domain/display-name";
+import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
 import { UsageSummary } from "@/src/features/usage/ui/usage-summary";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
 import { trackAction } from "@/src/ui/app/pending-actions";
 import { sidebarFocus, sidebarHover, sidebarMenuItems } from "@/src/ui/layout/sidebar-controls";
-import { Menu, MenuItem, MenuLinkItem } from "@/src/ui/menu";
+import { Menu, MenuItem, menuLinkClassName, MenuLinkItem } from "@/src/ui/menu";
 
 type UserProfileCardProps = {
   /** Null when nobody is signed in — the shell is browsable either way. */
@@ -119,6 +120,7 @@ export function UserProfileCard({
       }
     >
       <MenuLinkItem href="/settings">Settings</MenuLinkItem>
+      <ReportProblemLink role="menuitem" className={menuLinkClassName} />
       <form action={(formData) => trackAction(signOutAction(formData))}>
         {/* So signing out leaves you on this page, signed out, rather than at a
             login form. */}

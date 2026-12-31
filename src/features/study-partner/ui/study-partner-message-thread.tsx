@@ -15,6 +15,7 @@ import {
   ReplyProviderBadge,
   ReplyProviderLabel,
 } from "@/src/features/study-partner/ui/reply-provider-badge";
+import { ReportReplyLink } from "@/src/features/study-partner/ui/report-reply-link";
 import { Badge } from "@/src/ui/badge";
 import { pagesInText, removeUncheckedPages } from "@/src/lib/ai/unchecked-pages";
 import type { PreferredProvider } from "@/src/features/settings/domain/defaults";
@@ -79,6 +80,8 @@ type StudyPartnerMessageThreadProps = {
   streaming?: boolean;
   messages: Array<{
     id: string;
+    /** The id a new reply was saved with, when `id` is only temporary. */
+    savedId?: string;
     role: "USER" | "ASSISTANT";
     content: string;
     createdAt: Date | string;
@@ -232,6 +235,7 @@ export function StudyPartnerMessageThread({
                             </>
                           ) : null}
                           <CopyMessageButton content={message.content} />
+                          <ReportReplyLink message={message} />
                         </div>
                         <div className="empty:hidden mt-2">
                           <DegradedGroundingNote
@@ -329,7 +333,10 @@ export function StudyPartnerMessageThread({
                       degradedGrounding={message.degradedGrounding}
                       preferredProvider={preferredProvider}
                     />
-                    <CopyMessageButton content={message.content} />
+                    <div className="flex items-center gap-2">
+                      <CopyMessageButton content={message.content} />
+                      <ReportReplyLink message={message} />
+                    </div>
                   </>
                 ) : null}
               </div>

@@ -4,6 +4,7 @@ import { useActionState, useEffect, useId, useRef, useState } from "react";
 import type { ChatReplyFlagReason } from "@prisma/client";
 import { flagReplyAction, unflagReplyAction, type ReplyFlagFormState } from "@/src/features/research/actions/reply-flags";
 import { MAX_FLAG_NOTE, REPLY_FLAG_LABELS, REPLY_FLAG_REASONS } from "@/src/features/research/domain/reply-flags";
+import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
 import { Button } from "@/src/ui/button";
 import { AskQuote, type AskAgainRequest } from "@/src/features/research/ui/ask-quote";
 
@@ -29,6 +30,8 @@ type ReplyFlagProps = {
 
 const noState: ReplyFlagFormState = {};
 const note = "text-meta text-muted";
+const quietClass =
+  "min-h-11 rounded-control px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " + note;
 
 export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, busy, onFlagChange, onAskAgain }: ReplyFlagProps) {
   const id = useId();
@@ -85,6 +88,10 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
     setOpen(false);
   }
 
+  const report = (
+    <ReportProblemLink label="Report" messageId={messageId} className={"inline-flex items-center " + quietClass} />
+  );
+
   if (flag) {
     return (
       <div className="mt-2 flex min-w-0 flex-col gap-1.5">
@@ -95,6 +102,7 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
             className="min-h-11 rounded-control px-1 text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
             Undo
           </button>
+          {report}
         </form>
         {flag.note ? <p className={"wrap-anywhere whitespace-pre-wrap " + note}>{flag.note}</p> : null}
         {unflagState.message ? <p role="alert" className="text-meta text-warning">{unflagState.message}</p> : null}
@@ -108,11 +116,12 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
 
   if (!open) {
     return (
-      <div className="mt-1 flex">
+      <div className="mt-1 flex gap-1">
         <button ref={flagButton} type="button" onClick={openForm}
-          className={"min-h-11 rounded-control px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " + note}>
+          className={quietClass}>
           Flag
         </button>
+        {report}
       </div>
     );
   }
@@ -144,6 +153,7 @@ export function ReplyFlag({ projectId, sessionId, messageId, flag, canAskAgain, 
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" className="min-h-11" disabled={flagging || !reason} aria-describedby={id + "-kept"}>Flag</Button>
         <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={close}>Cancel</Button>
+        {report}
       </div>
       <p id={id + "-kept"} className="text-meta text-faint">Flagged replies are kept so Thales can learn from mistakes.</p>
     </form>

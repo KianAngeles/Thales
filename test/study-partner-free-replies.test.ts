@@ -126,6 +126,8 @@ describe.each(Object.entries(places))("a message in %s", (place, ask) => {
   async function expectFree(turn: Turn) {
     expect(turn.error).toBeTruthy();
     if (turn.usage) expect(turn.usage.usedCredits).toBe(0);
+    // A saved reply's id comes only with "done", so none is ever sent here.
+    expect(turn.types ?? []).not.toContain("done");
     expect(await entry()).toMatchObject({ status: "SETTLED", actualCredits: 0, inputTokens: expect.any(Number) });
     expect((await entry()).inputTokens).toBeGreaterThanOrEqual(30_000);
     expect(await prisma.usagePeriod.findFirstOrThrow()).toMatchObject({ spentCredits: 0, reservedCredits: 0 });

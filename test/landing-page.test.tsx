@@ -106,6 +106,7 @@ describe("the page, before any JavaScript", () => {
       ["Sign in", "/login"],
       ["Privacy", "/privacy"],
       ["Terms", "/terms"],
+      ["Report a problem", "mailto:thales@kianangeles.dev?subject=Problem%20in%20Thales"],
     ]);
     for (const id of ["features", "film", "questions"]) expect(page.querySelectorAll(`#${id}`)).toHaveLength(1);
     expect(page.querySelector("#film video")).not.toBeNull();

@@ -373,7 +373,8 @@ export function MenuItem({
   );
 }
 
-const menuLinkClassName =
+/** For a link that can't be a MenuLinkItem, such as one that fills in its own address. */
+export const menuLinkClassName =
   "flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-ui text-foreground transition-colors hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**

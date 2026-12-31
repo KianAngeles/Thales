@@ -1,6 +1,10 @@
 "use client";
 
+import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
 import { useErrorReport } from "@/src/ui/errors/use-error-report";
+
+const secondaryClassName =
+  "inline-flex h-9 items-center justify-center rounded-control border border-border-strong px-4 text-ui font-medium text-foreground transition hover:border-border-stronger hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function ErrorRecovery({
   error,
@@ -33,7 +37,8 @@ export function ErrorRecovery({
         <p className="mx-auto mt-1.5 max-w-lg text-ui leading-6 text-muted">
           {description}
         </p>
-        <div className="mt-7 flex flex-wrap justify-center gap-3">
+        {/* The report link joins the row, and its line goes under all three. */}
+        <div className="mt-7 flex flex-wrap justify-center gap-3 [&>div]:contents [&_p]:basis-full [&_small]:text-meta [&_small]:text-faint">
           <button
             type="button"
             onClick={retry}
@@ -48,10 +53,11 @@ export function ErrorRecovery({
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a
             href="/home"
-            className="inline-flex h-9 items-center justify-center rounded-control border border-border-strong px-4 text-ui font-medium text-foreground transition hover:border-border-stronger hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={secondaryClassName}
           >
             Go to Home
           </a>
+          <ReportProblemLink reference={reportId} showAddress className={secondaryClassName} />
         </div>
         {reportId ? (
           <p className="mt-6 font-mono text-meta text-faint">

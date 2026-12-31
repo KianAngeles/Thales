@@ -66,10 +66,12 @@ async function saveTurn(input: {
   message: string;
   document: { id: string; title: string } | null;
   reply: SavedReplyFields;
-  /** Reads the saved reply's id back, which costs another query. */
-  withReplyId?: boolean;
 }) {
   const { document, reply } = input;
+  // Made here so that the reply's id is known without reading it back. Both
+  // messages can get the same time, and are then ordered by id.
+  const turnId = crypto.randomUUID();
+  const replyId = `${turnId}-2`;
   const data = {
     title: input.title,
     mode: document ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
@@ -77,26 +79,17 @@ async function saveTurn(input: {
     messages: {
       create: [
         {
+          id: `${turnId}-1`,
           role: ChatMessageRole.USER,
           content: input.message,
           attachedDocumentId: document?.id ?? null,
           attachedDocumentTitle: document?.title ?? null,
         },
-        { role: ChatMessageRole.ASSISTANT, ...reply },
+        { id: replyId, role: ChatMessageRole.ASSISTANT, ...reply },
       ],
     },
   };
-  const select = {
-    id: true,
-    messages: input.withReplyId
-      ? {
-          where: { role: ChatMessageRole.ASSISTANT, content: reply.content },
-          orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
-          take: 1,
-          select: { id: true },
-        }
-      : false,
-  };
+  const select = { id: true };
   const saved = input.sessionId
     ? await prisma.chatSession.update({ where: { id: input.sessionId }, data, select })
     : await prisma.chatSession.create({
@@ -104,7 +97,7 @@ async function saveTurn(input: {
         select,
       });
 
-  return { sessionId: saved.id, replyId: saved.messages?.[0]?.id ?? null };
+  return { sessionId: saved.id, replyId };
 }
 
 export async function POST(request: NextRequest) {
@@ -312,19 +305,19 @@ export async function POST(request: NextRequest) {
       const { sessionId: savedSessionId, replyId } = await saveTurn({
         ...turnFields,
         reply: { content, provider: null, model: null, degradedGrounding: false },
-        withReplyId: offer !== null,
       });
 
       revalidateChat();
       events.push({ type: "chunk", text: content });
 
-      if (offer && replyId) {
+      if (offer) {
         events.push({ type: "quiz_offer", offer: { messageId: replyId, ...offer } });
       }
 
       events.push({
         type: "done",
         sessionId: savedSessionId,
+        messageId: replyId,
         sessionTitle: title,
         documentId: attachedDocument?.id ?? null,
         documentTitle: attachedDocument?.title ?? null,
@@ -464,7 +457,7 @@ export async function POST(request: NextRequest) {
             throw new Error("Study partner returned an empty reply.");
           }
 
-          const { sessionId: targetSessionId } = await saveTurn({
+          const { sessionId: targetSessionId, replyId } = await saveTurn({
             ...turnFields,
             reply: {
               content: fullText,
@@ -484,6 +477,7 @@ export async function POST(request: NextRequest) {
           emit({
             type: "done",
             sessionId: targetSessionId,
+            messageId: replyId,
             sessionTitle: title,
             documentId: attachedDocument?.id ?? null,
             documentTitle: attachedDocument?.title ?? null,

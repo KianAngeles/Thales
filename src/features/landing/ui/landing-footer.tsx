@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
 import { BrandSymbol } from "@/src/ui/layout/brand-symbol";
 import { Colonnade } from "./colonnade";
 import styles from "./landing.module.css";
@@ -25,6 +26,7 @@ const groups = [
       { name: "Privacy", href: "/privacy" },
       { name: "Terms", href: "/terms" },
     ],
+    report: true,
   },
 ];
 
@@ -52,6 +54,7 @@ export function LandingFooter() {
                   {link.name}
                 </Link>
               ))}
+              {group.report ? <ReportProblemLink className={styles.footerLink} /> : null}
             </div>
           ))}
         </nav>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
 import { useErrorReport } from "@/src/ui/errors/use-error-report";
 import { BrandSymbol } from "@/src/ui/layout/brand-symbol";
 import "./global-error.css";
@@ -42,7 +43,8 @@ export default function GlobalError({
               {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
               <a href="/home" className="ge-btn ge-secondary">
                 Go to Home
-              </a>
+              </a>{" "}
+              <ReportProblemLink reference={reportId} showAddress className="ge-btn ge-secondary" />
             </div>
             {reportId ? <p className="ge-ref">Reference: {reportId}</p> : null}
           </div>

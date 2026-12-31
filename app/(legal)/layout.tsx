@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import landing from "@/src/features/landing/ui/landing.module.css";
 import styles from "@/src/features/legal/ui/legal.module.css";
+import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
 import { BrandSymbol } from "@/src/ui/layout/brand-symbol";
 
 // Privacy and Terms, in the home page's look. Anyone may read them, so nothing
@@ -33,6 +34,7 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
             <Link href="/terms" prefetch={false} className={landing.navLink}>
               Terms
             </Link>
+            <ReportProblemLink className={landing.navLink} />
           </nav>
           <span>Made by a student, for students.</span>
         </div>

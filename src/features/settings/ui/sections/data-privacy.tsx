@@ -1,11 +1,12 @@
 import { formatStorageUsed } from "@/src/features/documents/domain/storage-space";
-import { LegalLinks } from "@/src/features/legal/ui/legal-links";
+import { legalLinkClassName, LegalLinks } from "@/src/features/legal/ui/legal-links";
 import { DataPrivacyRows } from "@/src/features/settings/ui/data-privacy-rows";
 import {
   SettingsRow,
   SettingsSection,
   SettingsValue,
 } from "@/src/features/settings/ui/settings-primitives";
+import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
 import { buttonVariants } from "@/src/ui/button";
 
 // Export stays server-rendered: it is a link to a route handler, and a plain
@@ -62,6 +63,13 @@ export function DataPrivacySection({
           </a>
         }
       />
+
+      <div className="row-density border-t border-border px-4 text-ui [&_small]:text-meta [&_small]:text-faint">
+        <ReportProblemLink
+          showAddress
+          className={`${legalLinkClassName} inline-flex rounded-row focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+        />
+      </div>
 
       <DataPrivacyRows accountDeletionEnabled={accountDeletionEnabled} needsNewInvite={needsNewInvite} />
     </SettingsSection>

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { readFileSync } from "node:fs";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import type { NextRouter } from "next/router";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/src/ui/errors/use-error-report", () => ({ useErrorReport: () => null }));
+const report = vi.hoisted(() => ({ id: null as string | null }));
+vi.mock("@/src/ui/errors/use-error-report", () => ({ useErrorReport: () => report.id }));
 
 import GlobalError from "@/app/global-error";
 import { buildContentSecurityPolicy } from "@/src/server/security/csp";
@@ -63,6 +64,34 @@ describe("the global error page", () => {
 
     expect(router.push).not.toHaveBeenCalled();
     expect(takenOver).toBe(false);
+  });
+
+  it("opens a report email with the reference, and nothing else about anyone", () => {
+    report.id = "7f3a";
+    window.history.replaceState(null, "", "/here?token=secret#private");
+    // The page above was drawn into the whole document too.
+    cleanup();
+    render(<GlobalError error={new Error("secret words")} retry={() => {}} />, { container: document });
+    let followed = "";
+    let takenOver: boolean | undefined;
+    const hear = (event: Event) => {
+      takenOver = event.defaultPrevented;
+      followed = (event.target as HTMLAnchorElement).href;
+      event.preventDefault();
+    };
+    window.addEventListener("click", hear);
+
+    fireEvent.click(screen.getByRole("link", { name: "Report a problem" }));
+    window.removeEventListener("click", hear);
+    cleanup();
+    report.id = null;
+    window.history.replaceState(null, "", "/");
+
+    expect(takenOver).toBe(false);
+    expect(followed).toMatch(/^mailto:thales@kianangeles\.dev\?subject=Problem%20in%20Thales&body=/);
+    expect(decodeURIComponent(followed).split("---\r\n")[1]!.split("\r\n")).toEqual([
+      "Page: /here", expect.stringMatching(/^Time: /), "Reference: 7f3a",
+    ]);
   });
 
   it("guard: the CSP still refuses inline style elements", () => {
