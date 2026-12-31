@@ -1,20 +1,17 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { Component, type ReactNode } from "react";
+import { useTransition, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The report form itself: what it sends, what it says, and where the focus
 // goes. The places that open it are in test/report-link-places.test.tsx, and
 // what the server does with a report is in test/problem-reports.test.ts.
 
+// What was sent, and the answer: the server's words, a whole response, or none.
 const mocks = vi.hoisted(() => ({ send: vi.fn() }));
 
-vi.mock("@/src/features/support/actions/report", () => ({ sendReportAction: mocks.send }));
-vi.mock("next/navigation", async (original) => ({
-  unstable_rethrow: (await original<typeof import("next/navigation")>()).unstable_rethrow,
-  usePathname: () => "/library",
-}));
+vi.mock("next/navigation", () => ({ usePathname: () => "/library" }));
 vi.mock("@/src/features/usage/ui/usage-context", () => ({ useUsage: () => ({ usage: null }) }));
 vi.mock("@/src/features/usage/ui/usage-summary", () => ({ UsageSummary: () => null }));
 vi.mock("@/src/features/auth/actions/auth", () => ({ signOutAction: vi.fn() }));
@@ -22,6 +19,7 @@ vi.mock("@/src/features/auth/actions/auth", () => ({ signOutAction: vi.fn() }));
 import { REPORT_NOT_SENT, REPORT_NOTE, REPORT_SENT, TOO_MANY_REPORTS } from "@/src/features/support/domain/report";
 import { ReportFormProvider } from "@/src/features/support/ui/report-form-provider";
 import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
+import { Dialog } from "@/src/ui/dialog";
 import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
 
 const WORDS = "The quiz froze on question three.";
@@ -51,12 +49,21 @@ function held() {
   return (result: object) => act(async () => { answer(result); });
 }
 
+let requests: { url: string; init: RequestInit }[];
+
 beforeEach(() => {
+  requests = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    requests.push({ url, init });
+    const answer = await mocks.send(JSON.parse(String(init.body)));
+    return answer instanceof Response ? answer : Response.json(answer, { status: answer.ok ? 200 : 400 });
+  });
   mocks.send.mockResolvedValue({ ok: true });
   window.history.replaceState(null, "", "/here?token=secret#private");
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
@@ -84,6 +91,14 @@ describe("the form", () => {
     await press("Send");
 
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith({ text: WORDS, path: "/here", reference: "7f3a", messageId: "cm1" });
+    expect(requests).toMatchObject([{ url: "/api/reports", init: { method: "POST", headers: { "content-type": "application/json" } } }]);
+  });
+
+  it("sends no spaces around the words, which could make it too big", async () => {
+    render(app(<ReportProblemLink />));
+    await send(`${"\n".repeat(90_000)}${WORDS}  `);
+
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith({ text: WORDS, path: "/here" });
   });
 
   it.each(["Cancel", "Send"])("keeps nothing from the last link after %s", async (how) => {
@@ -146,19 +161,76 @@ describe("the form", () => {
     expect(button("Send").getAttribute("aria-disabled")).toBe("false");
   });
 
-  it("lets Next's own redirect through", async () => {
-    const redirect = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/login;307;" });
-    class Boundary extends Component<{ children: ReactNode }> {
-      state = { digest: "" };
-      static getDerivedStateFromError(error: { digest?: string }) { return { digest: error.digest ?? "none" }; }
-      render() { return this.state.digest ? <p>caught {this.state.digest}</p> : this.props.children; }
-    }
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.send.mockRejectedValue(redirect);
-    render(<Boundary>{app(<ReportProblemLink />)}</Boundary>);
+  it.each([
+    ["a page instead of an answer", () => new Response("<html></html>", { status: 502 })],
+    ["another shape", () => Response.json([null], { status: 500 })],
+    ["no words", () => Response.json({ ok: false }, { status: 500 })],
+  ])("claims nothing either when the server gives %s", async (_, answer) => {
+    mocks.send.mockImplementation(async () => answer());
+    render(app(<ReportProblemLink />));
     await send();
 
-    expect(screen.getByText(`caught ${redirect.digest}`)).toBeTruthy();
+    expect(says()).toBe(LOST);
+    expect(box().value).toBe(WORDS);
+  });
+
+  it.each([
+    ["signed out", 401, "Not authenticated.", "You're signed out. Copy your words, sign in, and send them again."],
+    ["not agreed", 403, "Agree to the terms to keep using Thales. Reload this page.", "The terms have changed. Copy your words, reload this page to agree, and send them again."],
+    ["refused", 403, "Thales is invite-only for now. Ask the person who shared it with you for an invite.", "Your account can't use Thales right now. Copy your words and email them to thales@kianangeles.dev."],
+    ["without an account", 403, "Account is not available.", "Your account can't use Thales right now. Copy your words and email them to thales@kianangeles.dev."],
+  ])("keeps the words and says what to do for a student %s", async (_, status, message, shown) => {
+    mocks.send.mockResolvedValue(Response.json({ message }, { status }));
+    render(app(<ReportProblemLink />));
+    await send();
+
+    expect(says()).toBe(shown);
+    expect(box().value).toBe(WORDS);
+    expect(box().readOnly).toBe(false);
+  });
+
+  it("gives up after 15 seconds, and can be used again", async () => {
+    const clock = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(clock.signal);
+    mocks.send.mockImplementation(() => new Promise((_, reject) => clock.signal.addEventListener("abort", () => reject(clock.signal.reason))));
+    render(app(<ReportProblemLink />));
+    await send();
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(15_000);
+    expect(requests[0]!.init.signal).toBe(clock.signal);
+    expect(box().readOnly).toBe(true);
+
+    await act(async () => { clock.abort(new DOMException("late", "TimeoutError")); });
+    expect(says()).toBe(LOST);
+    expect(box().value).toBe(WORDS);
+    expect(box().readOnly).toBe(false);
+    escape();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // React keeps every async transition pending until the longest one ends, so
+  // the form must not use one: an AI job runs for minutes.
+  it("doesn't wait for a job that is still running on the page", async () => {
+    let finishJob!: () => void;
+    function Job() {
+      const [running, start] = useTransition();
+      return <button onClick={() => start(() => new Promise<void>((resolve) => { finishJob = resolve; }))}>{running ? "Making" : "Make"}</button>;
+    }
+    render(app(<><Job /><ReportProblemLink /></>));
+    await act(async () => { fireEvent.click(opener("Make")); });
+    expect(opener("Making")).toBeTruthy();
+    mocks.send.mockResolvedValue({ ok: false, message: REPORT_NOT_SENT });
+    await send();
+
+    expect(opener("Making")).toBeTruthy();
+    expect(says()).toBe(REPORT_NOT_SENT);
+    expect(button("Send").getAttribute("aria-disabled")).toBe("false");
+    expect(box().readOnly).toBe(false);
+    mocks.send.mockResolvedValue({ ok: true });
+    await press("Send");
+    expect(says()).toBe(REPORT_SENT);
+    await press("Close");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => { finishJob(); });
   });
 
   it("sends once for a double press, and once for a key and a press together", async () => {
@@ -217,6 +289,43 @@ describe("the form", () => {
     await press("Close");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener());
+  });
+});
+
+describe("a click outside", () => {
+  const outside = () => fireEvent.click(document.querySelector("[data-dialog-backdrop]")!);
+
+  it("keeps a form with unsent words, which Escape still closes", () => {
+    render(app(<ReportProblemLink />));
+    fireEvent.click(opener());
+    write("It");
+    outside();
+    expect(box().value).toBe("It");
+
+    escape();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each(["", " \n"])("closes one with no words: %j", (text) => {
+    render(app(<ReportProblemLink />));
+    fireEvent.click(opener());
+    write(text);
+    outside();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes one that was sent", async () => {
+    render(app(<ReportProblemLink />));
+    await send();
+    outside();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("still closes every other dialog", () => {
+    const close = vi.fn();
+    render(<Dialog open onClose={close} title="Other"><textarea defaultValue="words" /></Dialog>);
+    outside();
+    expect(close).toHaveBeenCalledOnce();
   });
 });
 

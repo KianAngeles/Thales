@@ -1,4 +1,4 @@
-"use server";
+import "server-only";
 
 import { after } from "next/server";
 import { z } from "zod";
@@ -7,15 +7,13 @@ import {
   TOO_MANY_REPORTS,
   cleanReportText,
   reportTextProblem,
-  type SendReportInput,
   type SendReportResult,
 } from "@/src/features/support/domain/report";
 import { withoutQuery } from "@/src/features/support/domain/report-link";
 import { saveReport, sweepOldReportsLater } from "@/src/features/support/server/reports";
 import { sendReportEmail } from "@/src/features/support/server/send-report-email";
 import { createLogger } from "@/src/lib/logger";
-import { requireOnboardedAppUser } from "@/src/server/auth/session";
-import { checkRateLimit, rateLimits } from "@/src/server/guards/rate-limit";
+import { checkRateLimit, rateLimits, retryAfterSeconds } from "@/src/server/guards/rate-limit";
 
 // Saves a problem report, then emails it once the student has the answer. What
 // the browser sends is never trusted, and errors are logged without their text:
@@ -38,17 +36,25 @@ const reportSchema = z.object({
   messageId: id,
 });
 
-export async function sendReportAction(input: SendReportInput): Promise<SendReportResult> {
-  const user = await requireOnboardedAppUser();
+type Answer = { status: 200 | 400 | 429 | 500; result: SendReportResult; retryAfter?: number };
+
+const refused = (status: 400 | 429 | 500, message: string, retryAfter?: number): Answer =>
+  ({ status, result: { ok: false, message }, retryAfter });
+
+/** Whoever calls this has checked that the student may use Thales. */
+export async function submitReport(
+  user: { id: string; email: string; timeZone: string | null },
+  input: unknown,
+): Promise<Answer> {
   const parsed = reportSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, message: REPORT_NOT_SENT };
+  if (!parsed.success) return refused(400, REPORT_NOT_SENT);
 
   const { text, path, reference, messageId } = parsed.data;
   const problem = reportTextProblem(text);
-  if (problem) return { ok: false, message: problem };
+  if (problem) return refused(400, problem);
 
   const limit = await checkRateLimit(rateLimits.problemReport, user.id);
-  if (!limit.ok) return { ok: false, message: TOO_MANY_REPORTS };
+  if (!limit.ok) return refused(429, TOO_MANY_REPORTS, retryAfterSeconds(limit));
 
   let report;
   try {
@@ -61,10 +67,10 @@ export async function sendReportAction(input: SendReportInput): Promise<SendRepo
     });
   } catch {
     log.error("could not save a report");
-    return { ok: false, message: REPORT_NOT_SENT };
+    return refused(500, REPORT_NOT_SENT);
   }
 
   after(() => sendReportEmail(report, user));
   sweepOldReportsLater();
-  return { ok: true };
+  return { status: 200, result: { ok: true } };
 }

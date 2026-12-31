@@ -1,26 +1,19 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
-import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { sendReportAction } from "@/src/features/support/actions/report";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   REPORT_NOTE,
   REPORT_SENT,
   reportTextProblem,
   type SendReportInput,
-  type SendReportResult,
 } from "@/src/features/support/domain/report";
-import { Button } from "@/src/ui/button";
+import { sendReport } from "@/src/features/support/ui/send-report";
+import { busyLook, Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Textarea } from "@/src/ui/textarea";
 
 /** The page the form was opened on, and what its link knew. */
 export type OpenReport = Omit<SendReportInput, "text">;
-
-const LOST = "The connection was lost, so we can't tell if your report was sent. Your words are still here, so you can send them again.";
-
-/** The look of a disabled button, for ones that keep the focus while they work. */
-const busyLook = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 export function ReportDialog({ report, onClose }: { report: OpenReport; onClose: () => void }) {
   const id = useId();
@@ -28,7 +21,9 @@ export function ReportDialog({ report, onClose }: { report: OpenReport; onClose:
   const [message, setMessage] = useState("");
   const [invalid, setInvalid] = useState(false);
   const [sent, setSent] = useState(false);
-  const [pending, startTransition] = useTransition();
+  // Not a transition: React keeps those pending until every other one on the page
+  // ends, and an AI job takes minutes.
+  const [pending, setPending] = useState(false);
   // Two presses can come before `pending` is drawn.
   const sending = useRef(false);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -38,7 +33,7 @@ export function ReportDialog({ report, onClose }: { report: OpenReport; onClose:
     if (sent) closeButton.current?.focus();
   }, [sent]);
 
-  function send() {
+  async function send() {
     if (sending.current) return;
 
     const problem = reportTextProblem(text);
@@ -47,22 +42,12 @@ export function ReportDialog({ report, onClose }: { report: OpenReport; onClose:
     if (problem) return;
 
     sending.current = true;
-    startTransition(async () => {
-      let result: SendReportResult;
-
-      try {
-        result = await sendReportAction({ ...report, text });
-      } catch (error) {
-        unstable_rethrow(error);
-        // It may have been saved before the connection went.
-        result = { ok: false, message: LOST };
-      } finally {
-        sending.current = false;
-      }
-
-      if (result.ok) setSent(true);
-      setMessage(result.ok ? REPORT_SENT : result.message);
-    });
+    setPending(true);
+    const result = await sendReport({ ...report, text });
+    sending.current = false;
+    setPending(false);
+    setSent(result.ok);
+    setMessage(result.ok ? REPORT_SENT : result.message);
   }
 
   function close() {
@@ -70,7 +55,7 @@ export function ReportDialog({ report, onClose }: { report: OpenReport; onClose:
   }
 
   return (
-    <Dialog open onClose={close} title="Report a problem">
+    <Dialog open onClose={close} keepOnOutsideClick={!sent && text.trim() !== ""} title="Report a problem">
       <div className="flex flex-col items-start gap-2.5">
         {sent ? null : (
           <>

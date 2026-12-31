@@ -1,5 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+import { NextRequest } from "next/server";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
@@ -43,10 +44,17 @@ vi.mock("next/server", async (original) => ({
 }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`redirect ${url}`); } }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/src/lib/supabase/server", () => ({
-  createServerSupabaseClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: mocks.user ? { id: `${mocks.user}-auth`, email: `${mocks.user}@example.test`, identities: [] } : null }, error: null }) },
-  }),
+const supabase = vi.hoisted(() => () => ({
+  auth: { getUser: async () => ({ data: { user: mocks.user ? { id: `${mocks.user}-auth`, email: `${mocks.user}@example.test`, identities: [] } : null }, error: null }) },
+}));
+vi.mock("@/src/lib/supabase/server", () => ({ createServerSupabaseClient: async () => supabase() }));
+vi.mock("@/src/lib/supabase/route-handler", async (original) => ({
+  ...await original<typeof import("@/src/lib/supabase/route-handler")>(),
+  createRouteHandlerSupabaseClient: (_request: unknown, response: { cookies: { set(name: string, value: string): void } }) => {
+    // As when the session is renewed during the request.
+    response.cookies.set("session", "renewed");
+    return supabase();
+  },
 }));
 
 const NOW = new Date("2026-12-31T07:40:00Z");
@@ -116,15 +124,22 @@ afterEach(() => {
   expect(unexpected).toEqual([]);
 });
 
-type Input = { text: string; path: string; reference?: string; messageId?: string };
-
-/** What the browser sends, which can be anything. */
-const send = async (...given: unknown[]) => {
-  const input = given.length ? given[0] : {};
-  const { sendReportAction } = await import("@/src/features/support/actions/report");
-  const whole = typeof input === "object" && input !== null && !Array.isArray(input) ? { text: WORDS, path: "/study", ...input } : input;
-  return sendReportAction(whole as Input);
+/** The request itself, whose body and type can be anything. */
+const post = async (body: BodyInit | undefined, type: string | null = "application/json") => {
+  const { POST } = await import("@/app/api/reports/route");
+  const request = new NextRequest("http://localhost/api/reports", { method: "POST", body });
+  request.headers.delete("content-type");
+  if (type) request.headers.set("content-type", type);
+  return POST(request);
 };
+/** What the browser sends, which can be anything. Gives the answer's status too. */
+const sendFor = async (...given: unknown[]) => {
+  const input = given.length ? given[0] : {};
+  const whole = typeof input === "object" && input !== null && !Array.isArray(input) ? { text: WORDS, path: "/study", ...input } : input;
+  const response = await post(JSON.stringify(whole));
+  return { status: response.status, body: await response.json() };
+};
+const send = async (...given: unknown[]) => (await sendFor(...given)).body;
 /** What Next does once the student has the answer. */
 const finish = async () => { for (const work of mocks.later.splice(0)) await work(); };
 const rows = () => prisma.problemReport.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
@@ -154,8 +169,8 @@ describe("a report", () => {
     const short = { ok: false, message: "Write at least 10 characters." };
     const long = { ok: false, message: "Write at most 2,000 characters." };
 
-    for (const text of ["", " \n ", "123456789", "  123456789\n\n"]) await expect(send({ text })).resolves.toEqual(short);
-    await expect(send({ text: "a".repeat(2_001) })).resolves.toEqual(long);
+    for (const text of ["", " \n ", "123456789", "  123456789\n\n"]) await expect(sendFor({ text })).resolves.toEqual({ status: 400, body: short });
+    await expect(sendFor({ text: "a".repeat(2_001) })).resolves.toEqual({ status: 400, body: long });
     await expect(rows()).resolves.toEqual([]);
 
     for (const text of ["  1234567890 \n", ` ${"a".repeat(2_000)} `]) await expect(send({ text })).resolves.toEqual({ ok: true });
@@ -211,9 +226,42 @@ describe("a report", () => {
     ["a reply id of two lines", { messageId: "a\r\nb" }],
     ["a long reply id", { messageId: "a".repeat(101) }],
   ])("is refused when it's forged: %s", async (_what, input) => {
-    await expect(send(input)).resolves.toEqual({ ok: false, message: NOT_SENT });
+    await expect(sendFor(input)).resolves.toEqual({ status: 400, body: { ok: false, message: NOT_SENT } });
     await expect(rows()).resolves.toEqual([]);
     expect(mocks.later).toEqual([]);
+  });
+
+  it.each([
+    ["text/plain", 415], ["application/x-www-form-urlencoded", 415], ["multipart/form-data; boundary=x", 415],
+    ["application/jsonp", 415], [null, 415], ["Application/JSON; charset=utf-8", 200],
+  ])("must be JSON, which another website can't send: %s", async (type, status) => {
+    mocks.settings = {};
+    const response = await post(JSON.stringify({ text: WORDS, path: "/study" }), type);
+
+    expect(response.status).toBe(status);
+    await expect(prisma.problemReport.count()).resolves.toBe(status === 200 ? 1 : 0);
+    await expect(prisma.rateLimitBucket.count()).resolves.toBe(status === 200 ? 1 : 0);
+    // No website is allowed to read or send across.
+    expect([...response.headers.keys()].filter((name) => name.startsWith("access-control"))).toEqual([]);
+    expect(response.headers.get("set-cookie")).toContain("session=renewed");
+  });
+
+  it("can hold the longest report in any letters, and nothing huge or broken", async () => {
+    mocks.settings = {};
+    const escaped = (text: string) => [...Array(text.length).keys()].map((n) => `\\u${text.charCodeAt(n).toString(16).padStart(4, "0")}`).join("");
+    for (const text of ["ก".repeat(2_000), "👍".repeat(1_000)]) {
+      expect((await sendFor({ text })).status).toBe(200);
+      expect((await post(`{"text":"${escaped(text)}","path":"/study"}`)).status).toBe(200);
+    }
+    await expect(prisma.problemReport.count()).resolves.toBe(4);
+
+    const huge = JSON.stringify({ text: "a".repeat(100_000), path: "/study" });
+    for (const [body, status] of [[huge, 413], ["{", 400], ["", 400], [new Uint8Array([0x22, 0xff, 0x22]), 400]] as const) {
+      const response = await post(body as BodyInit);
+      expect(response.status).toBe(status);
+      await expect(response.json()).resolves.toEqual({ ok: false, message: NOT_SENT });
+    }
+    await expect(prisma.problemReport.count()).resolves.toBe(4);
   });
 
   it("takes nothing else from the browser", async () => {
@@ -227,7 +275,7 @@ describe("a report", () => {
   it("says so when it can't be saved, keeps nothing and emails nothing", async () => {
     vi.spyOn(prisma.problemReport, "create").mockRejectedValue(new Error(`lost ${WORDS} sam@example.test`) as never);
 
-    await expect(send()).resolves.toEqual({ ok: false, message: NOT_SENT });
+    await expect(sendFor()).resolves.toEqual({ status: 500, body: { ok: false, message: NOT_SENT } });
     await expect(rows()).resolves.toEqual([]);
     expect(mocks.later).toEqual([]);
     expect(logged).toHaveLength(1);
@@ -237,13 +285,13 @@ describe("a report", () => {
 
 describe("who can send", () => {
   it.each([
-    ["signed out", () => { mocks.user = ""; }, "/login"],
-    ["not invited, or removed", () => { mocks.inviteOnly = "true"; }, "/login?notice=invite-only"],
-    ["who hasn't agreed", () => prisma.user.updateMany({ data: { agreedVersion: "2026-12-25" } }), "/onboarding"],
-  ])("isn't someone %s", async (_who, prepare, address) => {
+    ["signed out", () => { mocks.user = ""; }, 401, "Not authenticated."],
+    ["not invited, or removed", () => { mocks.inviteOnly = "true"; }, 403, "Thales is invite-only for now. Ask the person who shared it with you for an invite."],
+    ["who hasn't agreed", () => prisma.user.updateMany({ data: { agreedVersion: "2026-12-25" } }), 403, "Agree to the terms to keep using Thales. Reload this page."],
+  ])("isn't someone %s", async (_who, prepare, status, message) => {
     await prepare();
 
-    await expect(send()).rejects.toThrow(`redirect ${address}`);
+    await expect(sendFor()).resolves.toEqual({ status, body: { message } });
     await expect(rows()).resolves.toEqual([]);
     await expect(prisma.rateLimitBucket.count()).resolves.toBe(0);
     expect(mocks.later).toEqual([]);
@@ -264,7 +312,10 @@ describe("who can send", () => {
     mocks.user = "lee";
     await expect(send()).resolves.toEqual({ ok: true });
     mocks.user = "sam";
-    await expect(send()).resolves.toEqual(tooMany);
+    const refused = await post(JSON.stringify({ text: WORDS, path: "/study" }));
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("1200");
+    await expect(refused.json()).resolves.toEqual(tooMany);
     vi.setSystemTime(new Date("2026-12-31T08:00:00Z"));
     await expect(send()).resolves.toEqual({ ok: true });
   });

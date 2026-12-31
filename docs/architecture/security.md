@@ -223,6 +223,7 @@ request.
 | `researchImport` | 60 / hour | user id |
 | `researchPdfFetch` | 20 / hour | user id |
 | `researchFlag` | 30 / hour | user id |
+| `problemReport` | 5 / hour | user id |
 
 Sign-in is keyed on the submitted email because a sign-in attempt has no user id
 yet — establishing one is what it is trying to do.

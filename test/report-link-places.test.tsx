@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ session: "", send: vi.fn() }));
 
-vi.mock("@/src/features/support/actions/report", () => ({ sendReportAction: mocks.send }));
+vi.mock("@/src/features/support/ui/send-report", () => ({ sendReport: mocks.send }));
 
 vi.mock("next/link", () => ({
   default: ({ prefetch, ...props }: ComponentProps<"a"> & { prefetch?: boolean }) => <a data-prefetch={String(prefetch)} {...props} />,

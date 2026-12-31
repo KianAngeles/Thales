@@ -4,14 +4,11 @@ import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { deleteReportAction } from "@/src/features/support/actions/owner-reports";
 import type { OwnerReport } from "@/src/features/support/server/reports";
-import { Button } from "@/src/ui/button";
+import { busyLook, Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { useToast } from "@/src/ui/toast-context";
 
 type ReportRow = Omit<OwnerReport, "createdAt"> & { time: string };
-
-/** The look of a disabled button, for ones that keep the focus while they work. */
-const busyLook = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 export function ReportRows({ reports }: { reports: ReportRow[] }) {
   const [deleting, setDeleting] = useState<ReportRow | null>(null);

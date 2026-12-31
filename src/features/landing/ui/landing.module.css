@@ -503,6 +503,8 @@ html:has(.page) {
 
 .groups {
   flex: 1 1 460px;
+  /* Or the report line, measured unwrapped, holds this wider than a phone. */
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(8.125rem, 100%), 1fr));
   gap: 32px;

@@ -84,6 +84,7 @@ export function sendReportAction(input: { text: string; path: string; reference?
 - The address keeps the email link's filled-in page, time and reference.
 - The list hides anything past 180 days, and sits in its own owner section after "Invited students".
 - The footer change is made in `docs/brand/home-page/prototype.html` too.
+- The form posts to `POST /api/reports`, not to the server action `sendReportAction` named above, which is gone. Next runs a page's server actions one at a time, so a report would wait for a running AI job, up to 4 minutes, with the form locked. The request gives up after 15 seconds. A click outside the form doesn't close it while it has unsent words; Escape and Cancel do, and discard them.
 
 - [ ] **Step 1: Failing tests:** signed in, each link opens the form with the right reference or reply id; the form's messages, focus and screen-reader announcements; signed out, the address and `Copy address`, with `Copied` after; the global error page still works with no app around it; only the owner sees the list, newest first, at most 50, and Delete removes one after a confirmation.
 - [ ] **Step 2: Run.** Expected: FAIL.

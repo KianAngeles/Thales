@@ -20,6 +20,8 @@ type DialogProps = {
   drawerPlacement?: "start" | "end";
   open: boolean;
   onClose: () => void;
+  /** For a dialog with unsaved words, which a stray click would lose. Escape still closes it. */
+  keepOnOutsideClick?: boolean;
   title: string;
   description?: string;
   /**
@@ -71,6 +73,7 @@ export function Dialog({
   drawerPlacement = "start",
   open,
   onClose,
+  keepOnOutsideClick = false,
   title,
   description,
   describedBy,
@@ -183,7 +186,7 @@ export function Dialog({
         <div
           aria-hidden="true"
           data-dialog-backdrop=""
-          onClick={() => onCloseRef.current()}
+          onClick={keepOnOutsideClick ? undefined : () => onCloseRef.current()}
           className="fixed inset-0 cursor-default bg-scrim"
         />
       ) : null}

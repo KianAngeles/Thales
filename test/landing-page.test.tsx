@@ -249,6 +249,9 @@ describe("the page's styles", () => {
     const rule = (name: string) => css.match(new RegExp(`^\\.${name} \\{([^}]*)\\}`, "m"))?.[1] ?? "";
 
     expect(row.className).toContain("reportRow");
+    // Without this the line's own width holds the groups wider than a phone.
+    expect(rule("groups")).toMatch(/min-width: 0;/);
+    expect(drawn.parentElement!.style.minWidth).toMatch(/^0(px)?$/);
     expect(rule("reportRow")).toMatch(/grid-column: 1 \/ -1;/);
     expect(drawn.style.gridColumn.replace(/\s/g, "")).toBe("1/-1");
     expect(css).toMatch(/^\.report,\n\.reportLine \{[^}]*flex-wrap: wrap;/m);
