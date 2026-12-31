@@ -93,8 +93,10 @@ Thales or see anyone else's files.
 
 ## Problem reports
 
-"Report a problem" opens a form for a signed-in student. Everyone else gets the
-contact address, with a button that copies it.
+Inside the app, "Report a problem" opens a form for a signed-in student.
+Visitors get the contact address instead, with a button that copies it. So does
+everyone on Home (the public page), Privacy, Terms and the two error pages
+outside the app.
 
 A problem a student reports is saved in the database, and the account with the
 owner's email sees the newest 50 under "Problem reports" in Settings. Four

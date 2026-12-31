@@ -186,6 +186,8 @@ export function Dialog({
         <div
           aria-hidden="true"
           data-dialog-backdrop=""
+          // A press that does nothing leaves the focus where it was too.
+          onMouseDown={keepOnOutsideClick ? (event) => event.preventDefault() : undefined}
           onClick={keepOnOutsideClick ? undefined : () => onCloseRef.current()}
           className="fixed inset-0 cursor-default bg-scrim"
         />

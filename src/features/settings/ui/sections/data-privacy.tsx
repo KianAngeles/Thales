@@ -47,7 +47,7 @@ export function DataPrivacySection({
 
       <SettingsRow
         label="Export everything"
-        description="Documents, summaries, decks, quizzes, attempts, and chat history as JSON. Uploaded PDFs are not included; their extracted text is."
+        description="Documents, summaries, decks, quizzes, attempts, chat history, and problem reports as JSON. Uploaded PDFs are not included; their extracted text is."
         control={
           // An anchor, not a Button with an onClick. `Content-Disposition` on
           // the response is what saves the file, and a fetch would have to

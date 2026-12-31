@@ -1,6 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { NextRequest } from "next/server";
+import { isValidElement, type ReactNode } from "react";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AGREEMENT_VERSION } from "@/src/features/legal/domain/agreement";
@@ -565,6 +566,27 @@ describe("old reports", () => {
 });
 
 describe("the app's shell", () => {
+  it.each([["", false], ["sam", true]])("gives the report form to a signed-in student only: %j", async (user, signedIn) => {
+    const layout = (await import("@/app/(app)/layout")).default;
+    const { ReportFormProvider } = await import("@/src/features/support/ui/report-form-provider");
+    const { AppSidebar } = await import("@/src/ui/layout/app-sidebar");
+    const { ChatWidget } = await import("@/src/features/study-partner/ui/widget/chat-widget");
+    type Props = { children?: ReactNode; signedIn?: boolean };
+    const find = (node: ReactNode, type: unknown): Props[] => {
+      if (Array.isArray(node)) return node.flatMap((each) => find(each, type));
+      if (!isValidElement<Props>(node)) return [];
+      return [...(node.type === type ? [node.props] : []), ...find(node.props.children, type)];
+    };
+    mocks.user = user;
+    const providers = find(await layout({ children: "the page" }), ReportFormProvider);
+
+    expect(providers.map((props) => props.signedIn)).toEqual([signedIn]);
+    // The places with a link are inside it: the page, the account menu, the small window.
+    const inside = providers[0]!.children;
+    expect(find(inside, "main").map(({ children }) => children)).toEqual(["the page"]);
+    for (const part of [AppSidebar, ChatWidget]) expect(find(inside, part)).toHaveLength(1);
+  });
+
   it("clears old reports after a signed-in student loads it, and never for a visitor", async () => {
     const layout = (await import("@/app/(app)/layout")).default;
     await prisma.problemReport.create({ data: { userId: "lee", text: WORDS, path: "/study", createdAt: new Date(NOW.getTime() - 181 * DAY) } });

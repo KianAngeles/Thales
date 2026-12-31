@@ -321,9 +321,21 @@ describe("a click outside", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  // A press moves the focus to the page, unless it is stopped.
+  const pressOutside = () => fireEvent.mouseDown(document.querySelector("[data-dialog-backdrop]")!);
+
+  it("leaves the focus in the box when it does nothing", () => {
+    render(app(<ReportProblemLink />));
+    fireEvent.click(opener());
+    expect(pressOutside()).toBe(true);
+    write("It");
+    expect(pressOutside()).toBe(false);
+  });
+
   it("still closes every other dialog", () => {
     const close = vi.fn();
     render(<Dialog open onClose={close} title="Other"><textarea defaultValue="words" /></Dialog>);
+    expect(pressOutside()).toBe(true);
     outside();
     expect(close).toHaveBeenCalledOnce();
   });
