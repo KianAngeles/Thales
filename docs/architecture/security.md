@@ -79,8 +79,9 @@ exceptions and fails when a new one appears.
 
 **Every `/api` route must call the guard.** `proxy.ts`'s matcher deliberately
 excludes `/api`, and the onboarding check needs Prisma, which the proxy has no
-business reaching. The exceptions are the sign-in routes, the health check, and the two
-routes a browser posts reports to. Routes once carried their own copy of that
+business reaching. The exceptions are the sign-in routes, the health check, and
+two routes for the browser's own error reports, `/api/csp-report` and
+`/api/errors/client`. Routes once carried their own copy of that
 check; duplicating an authorization check is worse than duplicating
 anything else, because forgetting to copy it fails open and silently.
 
@@ -223,6 +224,7 @@ request.
 | `researchImport` | 60 / hour | user id |
 | `researchPdfFetch` | 20 / hour | user id |
 | `researchFlag` | 30 / hour | user id |
+| `problemReport` | 5 / hour | user id |
 
 Sign-in is keyed on the submitted email because a sign-in attempt has no user id
 yet — establishing one is what it is trying to do.

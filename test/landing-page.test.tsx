@@ -243,13 +243,20 @@ describe("the page's styles", () => {
   });
 
   // Whether it fits on one line can only be seen in a browser.
-  it("let the report link reach past its narrow column, as the design file does", () => {
-    const page = serverPage().querySelector('footer a[href^="mailto:"]')!;
-    const drawn = [...design.querySelectorAll<HTMLElement>("footer a")].find((a) => words(a) === "Report a problem")!;
+  it("give the report line the whole width and room to wrap, as the design file does", () => {
+    const row = serverPage().querySelector('footer a[href^="mailto:"]')!.parentElement!;
+    const drawn = [...design.querySelectorAll<HTMLElement>("footer a")].find((a) => words(a) === "Report a problem")!.parentElement!;
+    const rule = (name: string) => css.match(new RegExp(`^\\.${name} \\{([^}]*)\\}`, "m"))?.[1] ?? "";
 
-    expect(page.className).toContain("footerLinkLong");
-    expect(css).toMatch(/^\.footerLinkLong \{[^}]*margin-right: -20px;/m);
-    expect(drawn.style.marginRight).toBe("-20px");
+    expect(row.className).toContain("reportRow");
+    // Without this the line's own width holds the groups wider than a phone.
+    expect(rule("groups")).toMatch(/min-width: 0;/);
+    expect(drawn.parentElement!.style.minWidth).toMatch(/^0(px)?$/);
+    expect(rule("reportRow")).toMatch(/grid-column: 1 \/ -1;/);
+    expect(drawn.style.gridColumn.replace(/\s/g, "")).toBe("1/-1");
+    expect(css).toMatch(/^\.report,\n\.reportLine \{[^}]*flex-wrap: wrap;/m);
+    expect(drawn.style.flexWrap).toBe("wrap");
+    expect(rule("copy")).toMatch(/min-height: 44px;/);
   });
 
   it("animate only transform, opacity and the thread's dash", () => {

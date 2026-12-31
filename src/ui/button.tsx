@@ -32,6 +32,9 @@ const sizeClassNames: Record<ButtonSize, string> = {
   lg: "h-10 px-5",
 };
 
+/** The look of a disabled button, for ones that keep the focus while they work. */
+export const busyLook = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+
 export function buttonVariants({
   variant = "primary",
   size = "md",

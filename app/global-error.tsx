@@ -44,7 +44,11 @@ export default function GlobalError({
               <a href="/home" className="ge-btn ge-secondary">
                 Go to Home
               </a>{" "}
-              <ReportProblemLink reference={reportId} showAddress className="ge-btn ge-secondary" />
+              <ReportProblemLink
+                reference={reportId}
+                className="ge-btn ge-secondary"
+                address={{ box: "ge-report", line: "ge-address", copy: "ge-btn ge-secondary" }}
+              />
             </div>
             {reportId ? <p className="ge-ref">Reference: {reportId}</p> : null}
           </div>

@@ -136,6 +136,7 @@ model User {
   researchArtifacts ResearchArtifact[]
   researchSections  ResearchSection[]
   pendingUploads    PendingUpload[]
+  problemReports    ProblemReport[]
 }
 
 /// Everything the settings screen lets a user choose, one row per user.
@@ -632,6 +633,20 @@ model ChatReplyFlag {
 
   @@index([createdAt])
   @@index([reason, createdAt])
+}
+
+/// A problem a student reported. Deleted after 180 days, or with the account.
+model ProblemReport {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String
+  path      String
+  reference String?
+  messageId String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 model ProgressEvent {

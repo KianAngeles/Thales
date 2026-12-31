@@ -503,6 +503,8 @@ html:has(.page) {
 
 .groups {
   flex: 1 1 460px;
+  /* Or the report line, measured unwrapped, holds this wider than a phone. */
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(8.125rem, 100%), 1fr));
   gap: 32px;
@@ -534,15 +536,44 @@ html:has(.page) {
     transform 0.3s var(--glide);
 }
 
-/* One line on a phone: it may reach into the gap beside its column. Less than
-   the page's own padding, so it stays on screen when the column is the last. */
-.footerLinkLong {
-  margin-right: -20px;
-}
-
 .footerLink:hover {
   color: var(--gold-bright);
   transform: translateX(6px);
+}
+
+/* The email link and the address to copy, here and in the legal pages' footer.
+   Too long for one of the columns, so it goes under them. */
+.report,
+.reportLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  min-width: 0;
+}
+
+.report {
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
+
+.reportRow {
+  grid-column: 1 / -1;
+}
+
+.copy {
+  /* Wide enough for either word, so the line doesn't shift. */
+  min-width: 6.5rem;
+  min-height: 44px;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.copy:hover {
+  color: #fff;
 }
 
 .sceneArea {

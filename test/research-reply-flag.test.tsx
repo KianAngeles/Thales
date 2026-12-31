@@ -15,6 +15,7 @@ vi.mock("@/src/features/research/actions/reply-flags", () => ({
 
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import type { ResearchChatTurn } from "@/src/features/research/domain/chats";
+import { ReportFormContext } from "@/src/features/support/ui/report-form-context";
 
 const request = vi.fn<typeof fetch>();
 
@@ -34,8 +35,13 @@ const q: ResearchChatTurn = { role: "user", text: "What does Smith say?" };
 const answer = (extra: Partial<ResearchChatTurn> = {}): ResearchChatTurn =>
   ({ role: "assistant", text: "Smith says X.", provider: "openai", model: "m", messageId: "m1", canAskAgain: true, ...extra });
 
+// Inside the app, where Report opens a form. Outside it, Report brings a live region of its own.
 function renderChat(turns: ResearchChatTurn[]) {
-  return render(<ResearchChat projectId="p1" projectTitle="P" sourceCount={2} sessionId="s1" initialTurns={turns} />);
+  return render(
+    <ReportFormContext.Provider value={vi.fn()}>
+      <ResearchChat projectId="p1" projectTitle="P" sourceCount={2} sessionId="s1" initialTurns={turns} />
+    </ReportFormContext.Provider>,
+  );
 }
 const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
 const flagged = (extra: Partial<ResearchChatTurn> = {}) =>

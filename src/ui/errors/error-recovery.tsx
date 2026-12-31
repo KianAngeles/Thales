@@ -37,8 +37,7 @@ export function ErrorRecovery({
         <p className="mx-auto mt-1.5 max-w-lg text-ui leading-6 text-muted">
           {description}
         </p>
-        {/* The report link joins the row, and its line goes under all three. */}
-        <div className="mt-7 flex flex-wrap justify-center gap-3 [&>div]:contents [&_p]:basis-full [&_small]:text-meta [&_small]:text-faint">
+        <div className="mt-7 flex flex-wrap justify-center gap-3">
           <button
             type="button"
             onClick={retry}
@@ -57,7 +56,16 @@ export function ErrorRecovery({
           >
             Go to Home
           </a>
-          <ReportProblemLink reference={reportId} showAddress className={secondaryClassName} />
+          {/* With no form to open, the link joins the row and the address goes under it. */}
+          <ReportProblemLink
+            reference={reportId}
+            className={secondaryClassName}
+            address={{
+              box: "contents",
+              line: "flex basis-full flex-wrap items-center justify-center gap-3 text-ui text-muted",
+              copy: secondaryClassName,
+            }}
+          />
         </div>
         {reportId ? (
           <p className="mt-6 font-mono text-meta text-faint">

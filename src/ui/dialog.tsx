@@ -20,6 +20,8 @@ type DialogProps = {
   drawerPlacement?: "start" | "end";
   open: boolean;
   onClose: () => void;
+  /** For a dialog with unsaved words, which a stray click would lose. Escape still closes it. */
+  keepOnOutsideClick?: boolean;
   title: string;
   description?: string;
   /**
@@ -52,7 +54,12 @@ const panelWidths = {
   xl: "max-w-4xl",
 } as const;
 
-function focusableElements(panel: HTMLElement) {
+/** Whether a dialog covers the page, for a layer under it that also hears Escape. */
+export function isDialogOpen() {
+  return openDialogs.length > 0;
+}
+
+export function focusableElements(panel: HTMLElement) {
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (element) =>
       element.tabIndex >= 0 &&
@@ -66,6 +73,7 @@ export function Dialog({
   drawerPlacement = "start",
   open,
   onClose,
+  keepOnOutsideClick = false,
   title,
   description,
   describedBy,
@@ -178,7 +186,9 @@ export function Dialog({
         <div
           aria-hidden="true"
           data-dialog-backdrop=""
-          onClick={() => onCloseRef.current()}
+          // A press that does nothing leaves the focus where it was too.
+          onMouseDown={keepOnOutsideClick ? (event) => event.preventDefault() : undefined}
+          onClick={keepOnOutsideClick ? undefined : () => onCloseRef.current()}
           className="fixed inset-0 cursor-default bg-scrim"
         />
       ) : null}

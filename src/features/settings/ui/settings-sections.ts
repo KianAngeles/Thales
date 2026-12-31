@@ -15,7 +15,8 @@ export type SettingsSectionId =
   | "usage"
   | "plan"
   | "data"
-  | "invites";
+  | "invites"
+  | "reports";
 
 export type SettingsGroup = {
   label: string;
@@ -56,7 +57,10 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroup> = [
 /** Last on the page, and only the owner's page has it. */
 export const OWNER_SETTINGS_GROUP: SettingsGroup = {
   label: "Owner",
-  sections: [{ id: "invites", label: "Invited students" }],
+  sections: [
+    { id: "invites", label: "Invited students" },
+    { id: "reports", label: "Problem reports" },
+  ],
 };
 
 export function sectionIdsOf(groups: ReadonlyArray<SettingsGroup>): ReadonlyArray<SettingsSectionId> {

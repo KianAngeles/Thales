@@ -120,27 +120,26 @@ describe("MenuLinkItem", () => {
 });
 
 describe("focus when an item closes the menu", () => {
-  /** Opens the menu, presses its item, and says whether the click was cancelled. */
+  /** Opens the menu, presses its item, and returns the menu's button. */
   function press(item: React.ReactNode) {
     render(<Menu trigger={<span>More</span>} triggerLabel="More actions">{item}</Menu>);
     const trigger = screen.getByRole("button", { name: "More actions" });
     fireEvent.click(trigger);
     const pressed = screen.getByRole("menuitem");
     expect(document.activeElement).toBe(pressed);
-    let cancelled: boolean | undefined;
-    // Last to hear the click. Stops jsdom from trying to follow the address.
-    window.addEventListener("click", (event) => { cancelled = event.defaultPrevented; event.preventDefault(); }, { once: true });
+    // Stops jsdom from trying to follow the address.
+    window.addEventListener("click", (event) => event.preventDefault(), { once: true });
     fireEvent.click(pressed);
 
     expect(screen.queryByRole("menuitem")).toBeNull();
-    return { trigger, cancelled };
+    return trigger;
   }
 
-  it("goes back to the trigger for an email link, which is still followed", () => {
-    const { trigger, cancelled } = press(<a role="menuitem" href="mailto:someone@example.test">Write</a>);
+  // The dialog gives the focus back to what had it when it opened.
+  it("goes back to the trigger for an item that opens a dialog", () => {
+    const trigger = press(<button type="button" role="menuitem" aria-haspopup="dialog">Write</button>);
 
     expect(document.activeElement).toBe(trigger);
-    expect(cancelled).toBe(false);
   });
 
   it.each([
@@ -148,7 +147,8 @@ describe("focus when an item closes the menu", () => {
     ["a file", <MenuLinkItem key="file" href="/api/export" native>Export</MenuLinkItem>],
     ["an action", <MenuItem key="action" onSelect={() => {}}>Rename</MenuItem>],
   ])("is left alone for %s", (_, item) => {
-    expect(document.activeElement).not.toBe(press(item).trigger);
+    const trigger = press(item);
+    expect(document.activeElement).not.toBe(trigger);
   });
 });
 

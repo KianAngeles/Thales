@@ -5,16 +5,13 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { inviteStudentsAction, removeInviteAction } from "@/src/features/settings/actions/invites";
 import type { InviteResult } from "@/src/features/settings/domain/invites";
 import { SettingsRow } from "@/src/features/settings/ui/settings-primitives";
-import { Button } from "@/src/ui/button";
+import { busyLook, Button } from "@/src/ui/button";
 import { Dialog } from "@/src/ui/dialog";
 import { Textarea } from "@/src/ui/textarea";
 import { useToast } from "@/src/ui/toast-context";
 
 /** How many unreadable entries the message names. All of them stay in the box. */
 const MAX_NAMED = 5;
-
-/** The look of a disabled button, for ones that keep the focus while they work. */
-const busyLook = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 function describeResult({ added, alreadyInvited, invalid, message }: InviteResult) {
   if (message) return message;

@@ -47,7 +47,7 @@ export function DataPrivacySection({
 
       <SettingsRow
         label="Export everything"
-        description="Documents, summaries, decks, quizzes, attempts, and chat history as JSON. Uploaded PDFs are not included; their extracted text is."
+        description="Documents, summaries, decks, quizzes, attempts, chat history, and problem reports as JSON. Uploaded PDFs are not included; their extracted text is."
         control={
           // An anchor, not a Button with an onClick. `Content-Disposition` on
           // the response is what saves the file, and a fetch would have to
@@ -64,9 +64,8 @@ export function DataPrivacySection({
         }
       />
 
-      <div className="row-density border-t border-border px-4 text-ui [&_small]:text-meta [&_small]:text-faint">
+      <div className="row-density border-t border-border px-4 text-ui">
         <ReportProblemLink
-          showAddress
           className={`${legalLinkClassName} inline-flex rounded-row focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
         />
       </div>

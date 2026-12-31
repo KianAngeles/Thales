@@ -270,8 +270,8 @@ export function Menu({
           return;
         }
 
-        // An email link leaves the page as it was, so focus needs a place on it.
-        if (item instanceof HTMLAnchorElement && item.protocol === "mailto:") {
+        // A dialog gives the focus back to what had it, and this item is going.
+        if (item.getAttribute("aria-haspopup") === "dialog") {
           triggerRef.current?.focus();
         }
 
@@ -378,7 +378,7 @@ export function MenuItem({
   );
 }
 
-/** For a link that can't be a MenuLinkItem, such as one that fills in its own address. */
+/** For an item that is neither a MenuItem nor a MenuLinkItem, to look like them. */
 export const menuLinkClassName =
   "flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-ui text-foreground transition-colors hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 

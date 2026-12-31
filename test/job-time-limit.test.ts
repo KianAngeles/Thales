@@ -18,7 +18,7 @@ const QUICK = [
   "app/(auth)/login/page.tsx", "app/(auth)/onboarding/page.tsx", "app/(auth)/signup/page.tsx",
   "app/(legal)/privacy/page.tsx", "app/(legal)/terms/page.tsx",
   "app/api/auth/callback/route.ts", "app/api/auth/google/link/route.ts", "app/api/auth/google/route.ts",
-  "app/api/csp-report/route.ts", "app/api/errors/client/route.ts", "app/api/health/db/route.ts",
+  "app/api/csp-report/route.ts", "app/api/errors/client/route.ts", "app/api/health/db/route.ts", "app/api/reports/route.ts",
   "app/api/research/messages/quote/route.ts", "app/api/study-partner/widget/route.ts",
   "app/api/uploads/documents/[documentId]/file/route.ts", "app/api/usage/route.ts", "app/page.tsx",
 ];

@@ -26,7 +26,6 @@ const groups = [
       { name: "Privacy", href: "/privacy" },
       { name: "Terms", href: "/terms" },
     ],
-    report: true,
   },
 ];
 
@@ -54,9 +53,12 @@ export function LandingFooter() {
                   {link.name}
                 </Link>
               ))}
-              {group.report ? <ReportProblemLink className={`${styles.footerLink} ${styles.footerLinkLong}`} /> : null}
             </div>
           ))}
+          <ReportProblemLink
+            className={styles.footerLink}
+            address={{ box: `${styles.report} ${styles.reportRow}`, line: styles.reportLine, copy: styles.copy }}
+          />
         </nav>
       </div>
       <div className={styles.sceneArea}>

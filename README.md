@@ -91,6 +91,45 @@ A removed student may still be able to download their own PDFs directly from
 Supabase, for as long as their Supabase sign-in record exists. They can't use
 Thales or see anyone else's files.
 
+## Problem reports
+
+Inside the app, "Report a problem" opens a form for a signed-in student.
+Visitors get the contact address instead, with a button that copies it. So does
+everyone on Home (the public page), Privacy, Terms and the two error pages
+outside the app.
+
+A problem a student reports is saved in the database, and the account with the
+owner's email sees the newest 50 under "Problem reports" in Settings. Four
+settings also email it to you through Cloudflare. Without all four, it is only
+saved.
+
+- `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account that sends the email.
+- `CLOUDFLARE_EMAIL_TOKEN`: an API token that may send email from that account,
+  and nothing else.
+- `REPORT_FROM_EMAIL`: the sender, on a domain set up for sending in Cloudflare.
+- `REPORT_TO_EMAIL`: where reports arrive. It must be a verified destination
+  address in Cloudflare.
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=your-account-id
+CLOUDFLARE_EMAIL_TOKEN=your-api-token
+REPORT_FROM_EMAIL=reports@example.com
+REPORT_TO_EMAIL=owner@example.com
+```
+
+All four are server-only. Set the real values in `.env` locally and in the
+hosting platform's secret store, never in the repository. A change needs a
+redeploy, or a restart locally.
+
+Cloudflare's "Email preview" can keep what an email says for about 7 days. Turn
+it off for the sending domain.
+
+If an email can't be sent, the report is still saved, the student isn't told,
+and the server logs Cloudflare's status and error codes. Reports are deleted
+after 180 days, or with the student's account.
+
+Apply the database migration before deploying the code.
+
 ## Content Security Policy
 
 Production responses enforce a request-nonce CSP from `proxy.ts`. Next.js 16

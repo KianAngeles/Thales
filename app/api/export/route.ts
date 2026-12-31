@@ -1,4 +1,4 @@
-import { Prisma, type ChatReplyFlag } from "@prisma/client";
+import { Prisma, type ChatReplyFlag, type ProblemReport } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/src/lib/db/client";
 import { getZonedDayKey, resolveTimeZone } from "@/src/lib/time/zone";
@@ -110,6 +110,19 @@ const lists: JsonList[] = [
       }),
     write: ({ reason, note, question, replyText, model, createdAt }: ChatReplyFlag) =>
       ({ reason, note, question, replyText, model, createdAt }),
+  },
+  // The problems they reported, as they sent them.
+  {
+    key: "problemReports",
+    table: "ProblemReport",
+    newestFirst: true,
+    read: (where) =>
+      prisma.problemReport.findMany({
+        where,
+        select: { id: true, text: true, path: true, reference: true, messageId: true, createdAt: true },
+      }),
+    write: ({ text, path, reference, messageId, createdAt }: ProblemReport) =>
+      ({ text, path, reference, messageId, createdAt }),
   },
 ];
 

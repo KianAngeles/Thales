@@ -124,7 +124,7 @@ describe("the step", () => {
 
     expect([...page.querySelectorAll('input[type="checkbox"]')].map((input) => [input.getAttribute("name"), input.getAttribute("value"), input.hasAttribute("checked")]))
       .toEqual([["adult", "yes", false], ["terms", "yes", false], ["ai", "yes", false]]);
-    expect(page.querySelector('input[name="version"]')?.getAttribute("value")).toBe("2026-12-25");
+    expect(page.querySelector('input[name="version"]')?.getAttribute("value")).toBe("2026-12-31");
     expect(page.querySelector('input[name="next"]')?.getAttribute("value")).toBe("/library?view=grid");
     expect(page.querySelector('a[href="/api/export"]')?.textContent).toBe("Download my data");
   });

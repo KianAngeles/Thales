@@ -100,6 +100,7 @@ beforeEach(async () => {
   } });
   await prisma.chatSession.create({ data: { id: "lees-chat", userId: "lee", title: "Lee's", messages: { create: { id: "lees-message", role: "USER", content: "Lee's" } } } });
   await prisma.usagePeriod.create({ data: { id: "lees-day", userId: "lee", dayKey: "day1", periodEnd: at(1), entries: { create: { id: "lees-entry", userId: "lee", feature: "CHAT", status: "SETTLED", estimatedCredits: 5, model: "Lee's", expiresAt: at(3) } } } });
+  await prisma.problemReport.create({ data: { id: "lees-report", userId: "lee", text: "Lee's words", path: "/lees" } });
   read.statements = read.bytes = read.texts.length = 0;
 });
 
@@ -159,6 +160,7 @@ async function everyKind() {
     attachedDocumentId: "doc9", attachedDocumentTitle: ODD, quizSetId: "quiz2", createdAt: at(100 + s - n),
   }))) });
   await prisma.chatReplyFlag.createMany({ data: ["chat1-2", "chat3-2"].map((messageId, n) => ({ id: `flag${n}`, messageId, userId: "sam", reason: "OTHER" as const, note: ODD, question: ODD, replyText: ODD, sourceIds: ["s1"], provider: "GROQ" as const, model: "m", createdAt: at(200 + n) })) });
+  await prisma.problemReport.createMany({ data: [1, 2].map((n) => ({ id: `report${n}`, userId: "sam", text: ODD, path: "/study", reference: "7f3a", messageId: "chat1-2", createdAt: at(300 + n) })) });
   await prisma.progressEvent.createMany({ data: [2, 1].map((n) => ({ id: `event${n}`, userId: "sam", type: "SUMMARY_SAVED" as const, documentId: "doc9", metadata: { cards: n, title: ODD }, createdAt: at(10 - n) })) });
   await prisma.usagePeriod.createMany({ data: ["day2", "day1"].map((id, n) => ({ id, userId: "sam", dayKey: id, periodEnd: at(n), createdAt: at(n) })) });
   await prisma.usageEntry.createMany({ data: ["day1", "day2"].flatMap((periodId) => [2, 1].map((n) => ({
@@ -197,7 +199,7 @@ describe("export everything", () => {
     if (!what.includes("everything")) return;
     // The comparison means something only when no list and no column is empty.
     const lists = Object.entries(library).filter(([, value]) => Array.isArray(value));
-    expect(lists).toHaveLength(14);
+    expect(lists).toHaveLength(15);
     const nested = ["cards", "questions", "attempts", "messages", "entries", "sources"].map((key) =>
       [key, lists.flatMap(([, rows]) => rows).flatMap((row) => (row[key] ?? []) as Record<string, unknown>[])] as const);
     for (const [name, rows] of [...lists, ...nested]) {
