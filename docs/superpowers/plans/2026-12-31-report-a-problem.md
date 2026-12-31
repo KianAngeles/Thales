@@ -37,7 +37,7 @@
 ```ts
 export const CONTACT_ADDRESS = "thales@kianangeles.dev";
 export function reportLink(input: { path: string; time: Date; timeZone: string; reference?: string; messageId?: string }): string;
-export function ReportProblemLink(props: { label?: "Report a problem" | "Report"; reference?: string; messageId?: string; showAddress?: boolean; className?: string }): JSX.Element;
+export function ReportProblemLink(props: { label?: "Report a problem" | "Report"; reference?: string; messageId?: string; showAddress?: boolean; role?: "menuitem"; className?: string }): JSX.Element;
 ```
 
 - [ ] **Step 1: Failing tests:** the exact subject and body, line breaks encoded, a path cut at `?` and `#`, every character in Review Focus 1, a reference and a message id only when given, the time in a named zone and in UTC when the browser gives none.
@@ -50,7 +50,13 @@ export function ReportProblemLink(props: { label?: "Report a problem" | "Report"
 
 **Files:**
 - Modify: `src/ui/layout/user-profile-card.tsx`, `src/features/settings/ui/sections/data-privacy.tsx`, `src/ui/errors/error-recovery.tsx`, `app/global-error.tsx`, `src/features/study-partner/ui/study-partner-message-thread.tsx`, the small window's thread, `src/features/research/ui/research-chat.tsx` or `reply-flag.tsx`, `src/features/landing/ui/landing-footer.tsx`, `src/features/legal/ui/legal-links.tsx` or the legal layout
+- Modify, for the reply's id: `app/api/study-partner/messages/route.ts`, `src/features/study-partner/ui/stream.ts`, `src/features/study-partner/ui/study-partner-workspace.tsx`
 - Test: create `test/report-link-places.test.tsx`; modify the tests of those screens
+
+**Changed 2026-12-31, approved by kian:**
+- A Study Partner reply that has just arrived has only a temporary id. The route now sends the saved id as `messageId` in the `done` event, in the full page and the small window. "Report" shows only once that id has arrived.
+- The id comes from the save, not from a read: `saveTurn` makes both message ids itself. Messages of one turn can share a `createdAt` and are then ordered by id, so the student's id must sort before the reply's.
+- In the account menu the link is a menu item, reached with the arrow keys, looking like Settings above it.
 
 - [ ] **Step 1: Failing tests:** each place shows the link with the right label; error pages pass their reference; replies pass their message id and show it only on finished replies; the footer and legal pages show it signed out; the CSP allows it.
 - [ ] **Step 2: Run.** Expected: FAIL.

@@ -38,7 +38,7 @@ Body:    What happened:
 - The account menu, under Settings.
 - Settings, in Data & privacy.
 - Error pages, beside "Try again", with the error's reference.
-- Under each Study Partner and project chat reply, beside Copy or Flag, as a small "Report" link. Its body adds `Reply: <message id>`.
+- Under each Study Partner and project chat reply, beside Copy or Flag, as a small "Report" link. Its body adds `Reply: <message id>`. It shows once the reply is saved and its id has arrived.
 - The home page footer and the Privacy and Terms pages.
 
 ## Constraints
