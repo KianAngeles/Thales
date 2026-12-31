@@ -38,6 +38,7 @@ import { useSignInPrompt } from "@/src/features/auth/ui/sign-in-prompt";
 import { useUsage } from "@/src/features/usage/ui/usage-context";
 import {
   chatMessagePrice,
+  tooLongLine,
   type ChatDocumentSize,
 } from "@/src/features/usage/domain/chat-message-price";
 import { ChatMessagePriceLine } from "@/src/features/usage/ui/chat-message-price-line";
@@ -210,7 +211,7 @@ export function ChatWidget({
       getDocumentIdFromPath(pathname) !== null);
   const documentId = inline ? (groundedDocument?.id ?? null) : null;
   const { requireAuth, promptSignIn } = useSignInPrompt();
-  const { applyUsage } = useUsage();
+  const { applyUsage, usage } = useUsage();
 
   const [openState, setOpen] = useState(false);
   const open = inline || openState;
@@ -531,14 +532,12 @@ export function ChatWidget({
   const documentSize = groundedDocument?.chatSize ?? messagePricing?.document;
   // Null until the thread is here, since its messages count too, and when
   // signed out or without an AI.
-  const messagePrice =
+  const messageSizes =
     messagePricing && !loadingThread && (!documentId || documentSize)
-      ? chatMessagePrice({
-          ...messagePricing,
-          document: documentSize,
-          historyChars: recentMessagesChars(messages),
-        })
+      ? { ...messagePricing, document: documentSize, historyChars: recentMessagesChars(messages) }
       : null;
+  const messagePrice = messageSizes && chatMessagePrice(messageSizes);
+  const tooLong = messageSizes && tooLongLine(messageSizes, usage?.allowanceCredits);
   const quickAsks = documentTitle ? documentQuickAsks : generalQuickAsks;
 
   const thread = (
@@ -669,7 +668,7 @@ export function ChatWidget({
           <SendIcon className="size-4" />
         </button>
       </div>
-      <ChatMessagePriceLine id={priceId} credits={messagePrice} className="mt-1.5" />
+      <ChatMessagePriceLine id={priceId} credits={messagePrice} tooLong={tooLong} className="mt-1.5" />
     </form>
   );
 

@@ -100,6 +100,8 @@ type StudyPartnerComposerProps = {
   sendError?: string | null;
   /** The most the next message can cost. Null: not known yet. Left out: no line. */
   messagePrice?: number | null;
+  /** Said in that line instead, when the document is too long for any message. */
+  tooLong?: string | null;
   ref?: Ref<StudyPartnerComposerHandle>;
 };
 
@@ -120,6 +122,7 @@ export function StudyPartnerComposer({
   sending = false,
   sendError = null,
   messagePrice,
+  tooLong,
   ref,
 }: StudyPartnerComposerProps) {
   const [state, formAction, pending] = useActionState<
@@ -471,7 +474,7 @@ export function StudyPartnerComposer({
         </div>
 
         {messagePrice === undefined ? null : (
-          <ChatMessagePriceLine id="study-partner-message-price" credits={messagePrice} className="mt-1.5" />
+          <ChatMessagePriceLine id="study-partner-message-price" credits={messagePrice} tooLong={tooLong} className="mt-1.5" />
         )}
 
         {allowDocumentSelection ? (

@@ -18,6 +18,7 @@ import {
   isAnyChatProviderConfigured,
   streamStudyPartnerReply,
 } from "@/src/features/study-partner/server/chain";
+import { isChatDeleted } from "@/src/features/study-partner/server/chat-deleted";
 import { readPreferences } from "@/src/features/settings/server/read";
 import { isOutOfTime } from "@/src/lib/ai/job-deadline";
 import { parseQuotedCredits } from "@/src/features/documents/domain/study-set-size";
@@ -147,19 +148,6 @@ async function replyWithoutModel(input: {
     reply,
     { type: "saved" },
   ]);
-}
-
-/**
- * Whether this student's chat is gone, deleted itself or with its project. If
- * that can't be read, the answer is no, which keeps the turn free.
- */
-async function isChatDeleted(scope: ReplyInput["scope"], sessionId: string) {
-  try {
-    return !(await prisma.chatSession.findFirst({ where: { ...scope, id: sessionId }, select: { id: true } }));
-  } catch (error) {
-    console.error("[research.chat] could not check whether the chat still exists:", error);
-    return false;
-  }
 }
 
 // A reply that followed "Continue" can be asked again only if a real question
@@ -400,7 +388,7 @@ async function runMeteredReply(input: ReplyInput) {
         } catch (error) {
           console.error("[research.chat] could not save reply:", error);
           emit({ type: "error", message: researchReplyFailure, clearReply: interrupted });
-          if (!kept) chatDeleted = await isChatDeleted(input.scope, session.id);
+          if (!kept) chatDeleted = await isChatDeleted({ ...input.scope, id: session.id }, "research.chat");
         } finally {
           try {
             // Only an error reached the student: no usable text, or a reply

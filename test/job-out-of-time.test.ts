@@ -7,8 +7,9 @@ import { JobOutOfTimeError } from "@/src/lib/ai/job-deadline";
 import { createDatabase } from "./support/database";
 
 // A chat turn whose four minutes are up: free, and the student is told so, in
-// every place a message can be sent. With text already on screen it is an
-// interrupted reply, charged as one. The real routes, action, chain, meter and
+// every place a message can be sent. With text already on screen, project chat
+// keeps and charges it as an interrupted reply; Study Partner keeps nothing, so
+// it stays free. The real routes, action, chain, meter and
 // schema; only sign-in, storage, the AIs' answers and the date are faked.
 
 const mocks = vi.hoisted(() => ({ databaseUrl: "", beforeTurn: () => {} }));
@@ -201,22 +202,14 @@ describe.each(["gemini", "groq"] as const)("a project reply from %s that was on 
   });
 });
 
-it.each(["Study Partner", "the small window"] as const)("a reply cut off on screen in %s ends as any broken one, and isn't called free", async (place) => {
-  const broken = await cut(place, "gemini", new Error("terminated"));
+it.each(["Study Partner", "the small window"] as const)("a reply cut off on screen in %s is free, since it isn't saved, and says so", async (place) => {
   const outOfTime = await cut(place, "gemini", new JobOutOfTimeError({ sent: true }));
 
-  expect(outOfTime).toEqual(broken);
   expect(asked).toEqual(["gemini"]);
   expect(outOfTime.events).toContain("chunk");
-  expect(outOfTime.error).toBe("Study partner reply failed. Try again in a moment.");
-});
-
-it("still charges Study Partner's other failures", async () => {
-  ais({ gemini: gemini("", USED), groq: down });
-  const { events } = await places["Study Partner"]();
-
-  expect(errorIn(events)).not.toBe(SENTENCE);
-  expect((await entry()).actualCredits).toBeGreaterThan(0);
+  expect(outOfTime.error).toBe(SENTENCE);
+  expect(outOfTime.content).toBeUndefined();
+  expect(await period()).toMatchObject({ spentCredits: DAY.spent, reservedCredits: 0 });
 });
 
 it("makes no quiz from an offer whose time is up, for free, in one plain sentence", async () => {

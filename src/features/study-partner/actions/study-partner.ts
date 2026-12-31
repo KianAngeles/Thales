@@ -16,11 +16,13 @@ import {
   buildDocumentGroundingContext,
   documentGroundingSelect,
 } from "@/src/features/documents/server/grounding";
+import { tooLongForOneMessage } from "@/src/features/usage/domain/chat-message-price";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { runMetered } from "@/src/features/usage/server/meter";
 import { getErrorMessage } from "@/src/lib/errors";
 import { projectChatScope } from "@/src/features/research/server/chats";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { isChatDeleted } from "@/src/features/study-partner/server/chat-deleted";
 import { keepWidgetSession } from "@/src/features/study-partner/server/sessions";
 import { studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
 import { aiNotSetUp } from "@/src/lib/ai/provider-errors";
@@ -159,7 +161,38 @@ export async function sendStudyPartnerMessageAction(
       ? existingSession.title
       : buildSessionTitle(message) || attachedDocument?.title || "New chat";
 
-    const { value: generated } = await runMetered(
+    const saveReply = async (generated: Awaited<ReturnType<typeof generateStudyPartnerReply>>) => {
+      const data = {
+        title,
+        mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
+        documentId: attachedDocument?.id ?? null,
+        messages: {
+          create: [
+            {
+              role: ChatMessageRole.USER,
+              content: message,
+              attachedDocumentId: attachedDocument?.id ?? null,
+              attachedDocumentTitle: attachedDocument?.title ?? null,
+            },
+            {
+              role: ChatMessageRole.ASSISTANT,
+              content: generated.content,
+              model: generated.model,
+              provider: generated.provider,
+              degradedGrounding: generated.degradedGrounding,
+            },
+          ],
+        },
+      };
+      const select = { id: true };
+      const saved = existingSession
+        ? await prisma.chatSession.update({ where: { id: existingSession.id }, data, select })
+        : await prisma.chatSession.create({ data: { ...data, userId: appUser.id }, select });
+
+      return saved.id;
+    };
+
+    const { value: turn } = await runMetered(
       {
         userId: appUser.id,
         timeZone: appUser.timeZone,
@@ -173,84 +206,38 @@ export async function sendStudyPartnerMessageAction(
         // As in the streaming route.
         storeChargedCredits: true,
         needsGemini: needsGemini(documentContext),
+        overWholeDay: documentContext && tooLongForOneMessage.bind(null, {
+          hasPdf: documentContext.hasPdfSource,
+          shortestCredits: estimateChatTurn({ message: "", history, document: documentContext }).credits,
+        }),
+        waiveOnFailure: true,
       },
       async () => {
         const preferences = await readPreferences(appUser.id);
-        return generateStudyPartnerReply({
+        const generated = await generateStudyPartnerReply({
           message,
           history,
           document: documentContext,
           preferredProvider: preferences.preferredProvider,
           grounding: preferences.grounding,
         });
+
+        // Saved in here, so that a reply that couldn't be is free.
+        try {
+          return { sessionId: await saveReply(generated) };
+        } catch (error) {
+          // The student deleted the chat meanwhile: returned, so it's charged.
+          if (existingSession && await isChatDeleted({ id: existingSession.id, userId: appUser.id }, "study-partner.chat")) {
+            return { error };
+          }
+
+          throw error;
+        }
       },
     );
 
-    let targetSessionId = existingSession?.id ?? "";
-
-    if (existingSession) {
-      await prisma.chatSession.update({
-        where: {
-          id: existingSession.id,
-        },
-        data: {
-          title,
-          mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
-          documentId: attachedDocument?.id ?? null,
-          messages: {
-            create: [
-              {
-                role: ChatMessageRole.USER,
-                content: message,
-                attachedDocumentId: attachedDocument?.id ?? null,
-                attachedDocumentTitle: attachedDocument?.title ?? null,
-              },
-              {
-                role: ChatMessageRole.ASSISTANT,
-                content: generated.content,
-                model: generated.model,
-                provider: generated.provider,
-                degradedGrounding: generated.degradedGrounding,
-              },
-            ],
-          },
-        },
-        select: {
-          id: true,
-        },
-      });
-      targetSessionId = existingSession.id;
-    } else {
-      const createdSession = await prisma.chatSession.create({
-        data: {
-          userId: appUser.id,
-          title,
-          mode: attachedDocument ? ChatSessionMode.DOCUMENT : ChatSessionMode.GENERAL,
-          documentId: attachedDocument?.id ?? null,
-          messages: {
-            create: [
-              {
-                role: ChatMessageRole.USER,
-                content: message,
-                attachedDocumentId: attachedDocument?.id ?? null,
-                attachedDocumentTitle: attachedDocument?.title ?? null,
-              },
-              {
-                role: ChatMessageRole.ASSISTANT,
-                content: generated.content,
-                model: generated.model,
-                provider: generated.provider,
-                degradedGrounding: generated.degradedGrounding,
-              },
-            ],
-          },
-        },
-        select: {
-          id: true,
-        },
-      });
-
-      targetSessionId = createdSession.id;
+    if ("error" in turn) {
+      throw turn.error;
     }
 
     revalidateChatRoutes([
@@ -260,7 +247,7 @@ export async function sendStudyPartnerMessageAction(
     ]);
     redirectTarget = getRedirectTarget({
       returnTo,
-      sessionId: targetSessionId || existingSession?.id || "",
+      sessionId: turn.sessionId,
       documentId: returnDocumentId || attachedDocument?.id || null,
     });
   } catch (error) {

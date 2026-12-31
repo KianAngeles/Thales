@@ -1735,6 +1735,11 @@ usage entry marks the fallback counts. Complexity scoring in
   small window and project chat. The hold is the estimate for that exact
   message, with the real pages of a PDF read for it. The line under the box is
   a guide: a first message that counts a PDF's pages can hold more than it said.
+- A Study Partner or small-window turn is charged only when its reply is saved, or
+  when the student deleted the chat meanwhile. Closing the page changes nothing:
+  the reply is still written, saved and charged. A message that needs more than a
+  whole day's credits because of its document is refused before the hold
+  (`overWholeDay` in the meter), and the line under the box says so.
 - `OUTPUT_TOKENS_PER_ITEM` (50 per card, 120 per question) was measured on
   2026-12-23 on a long source. Measure again when a model changes.
 - Capped sets store the charged credits on their `UsageEntry`. The real cost

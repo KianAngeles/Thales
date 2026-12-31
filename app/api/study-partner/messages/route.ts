@@ -26,10 +26,12 @@ import { prisma } from "@/src/lib/db/client";
 import { quizGenerationDocumentSelect } from "@/src/features/quizzes/server/generation";
 import { acceptQuizOffer } from "@/src/features/study-partner/server/accept-quiz-offer";
 import { proposeChatQuiz } from "@/src/features/study-partner/server/quiz-offer";
+import { tooLongForOneMessage } from "@/src/features/usage/domain/chat-message-price";
 import { estimateChatTurn } from "@/src/features/usage/domain/estimates";
 import { needsGemini } from "@/src/lib/ai/turn-attempts";
 import { beginMeteredTurn, isUsageLimitError } from "@/src/features/usage/server/meter";
 import { buildSessionTitle } from "@/src/features/study-partner/domain/session-title";
+import { isChatDeleted } from "@/src/features/study-partner/server/chat-deleted";
 import { keepWidgetSession } from "@/src/features/study-partner/server/sessions";
 import { getErrorMessage } from "@/src/lib/errors";
 import { conversationNotFoundMessage, studyPartnerHistoryMessages, validateStudyPartnerMessage } from "@/src/features/study-partner/domain/message";
@@ -374,12 +376,8 @@ export async function POST(request: NextRequest) {
   // window, and any attached document — none of which comes from the client
   // as a number it could shrink. A PDF read for this message counts at its
   // real pages, so this can be more than the line under the box said.
-  const estimate = estimateChatTurn({
-    message,
-    history,
-    document: documentContext,
-    navigation,
-  });
+  const sizes = { history, document: documentContext, navigation };
+  const estimate = estimateChatTurn({ message, ...sizes });
 
   let turn;
 
@@ -392,6 +390,10 @@ export async function POST(request: NextRequest) {
       estimate,
       storeChargedCredits: true,
       needsGemini: needsGemini(documentContext),
+      overWholeDay: documentContext && tooLongForOneMessage.bind(null, {
+        hasPdf: documentContext.hasPdfSource,
+        shortestCredits: estimateChatTurn({ message: "", ...sizes }).credits,
+      }),
     });
   } catch (error) {
     if (isUsageLimitError(error)) {
@@ -410,8 +412,17 @@ export async function POST(request: NextRequest) {
     throw error;
   }
 
+  let connected = true;
   const stream = new ReadableStream<Uint8Array>({
+    // The page was closed. The reply is still written, saved and charged.
+    cancel() {
+      connected = false;
+    },
     async start(controller) {
+      function emit(event: Record<string, unknown>) {
+        if (connected) controller.enqueue(encodeLine(event));
+      }
+
       // The whole turn runs inside the metering context, so every provider
       // call the chain makes — a fallback draft, its reformat pass — is
       // charged to this message rather than going unmetered.
@@ -420,7 +431,8 @@ export async function POST(request: NextRequest) {
         let replyProvider: AiProvider = AiProvider.GEMINI;
         let replyModel: string = geminiChatModel;
         let degradedGrounding = false;
-        let waive = false;
+        let kept = false;
+        let chatDeleted = false;
 
         try {
           for await (const event of streamStudyPartnerReply({
@@ -435,19 +447,17 @@ export async function POST(request: NextRequest) {
               replyProvider = event.provider;
               replyModel = event.model;
               degradedGrounding = event.degradedGrounding;
-              controller.enqueue(
-                encodeLine({
-                  type: "meta",
-                  provider: event.provider,
-                  model: event.model,
-                  degradedGrounding: event.degradedGrounding,
-                }),
-              );
+              emit({
+                type: "meta",
+                provider: event.provider,
+                model: event.model,
+                degradedGrounding: event.degradedGrounding,
+              });
               continue;
             }
 
             fullText += event.text;
-            controller.enqueue(encodeLine({ type: "chunk", text: event.text }));
+            emit({ type: "chunk", text: event.text });
           }
 
           if (!fullText.trim()) {
@@ -462,47 +472,48 @@ export async function POST(request: NextRequest) {
               model: replyModel,
               degradedGrounding,
             },
+          }).catch(async (error: unknown) => {
+            chatDeleted = existingSession !== null
+              && await isChatDeleted({ id: existingSession.id, userId: appUser.id }, "study-partner.chat");
+            throw error;
           });
+          kept = true;
 
           revalidateChat();
 
-          controller.enqueue(
-            encodeLine({
-              type: "done",
-              sessionId: targetSessionId,
-              sessionTitle: title,
-              documentId: attachedDocument?.id ?? null,
-              documentTitle: attachedDocument?.title ?? null,
-            }),
-          );
+          emit({
+            type: "done",
+            sessionId: targetSessionId,
+            sessionTitle: title,
+            documentId: attachedDocument?.id ?? null,
+            documentTitle: attachedDocument?.title ?? null,
+          });
         } catch (error) {
-          const fallback = "Study partner reply failed. Try again in a moment.";
-          // Out of time with nothing on screen is free. A reply that is partly
-          // there is charged like any interrupted one, and mustn't say it isn't.
-          const outOfTime = isOutOfTime(error);
-          waive = outOfTime && !fullText.trim();
-          controller.enqueue(
-            encodeLine({
-              type: "error",
-              message: outOfTime && !waive ? fallback : getErrorMessage(
-                error,
-                fallback,
-                "study-partner stream",
-              ),
-            }),
-          );
+          emit({
+            type: "error",
+            message: getErrorMessage(
+              error,
+              "Study partner reply failed. Try again in a moment.",
+              "study-partner stream",
+            ),
+          });
         } finally {
           try {
-            const usage = await turn.settle({ waive });
+            // Only a saved reply is charged: an empty one, one that broke off
+            // on screen and one that couldn't be saved all leave nothing.
+            // Closing the page is not a failure, since the reply was still
+            // saved, and deleting the chat meanwhile is the student's own
+            // action: both are charged.
+            const usage = await turn.settle({ waive: !kept && !chatDeleted });
 
-            controller.enqueue(encodeLine({ type: "usage", usage }));
+            emit({ type: "usage", usage });
           } catch (error) {
             // The bar refreshing is never worth failing a delivered reply
             // over; the client refetches on focus anyway.
             console.error("[study-partner] could not report usage:", error);
           }
 
-          controller.close();
+          if (connected) controller.close();
         }
       });
     },
