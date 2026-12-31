@@ -21,7 +21,7 @@ I'm Kian Angeles, a student in the Philippines. I made Thales, I run it alone, a
 | Your PDFs and the text in them, notes, summaries, flashcards, quizzes, scores, chats and research | To give you your work when you come back |
 | When you study and how many credits you use | For your streak, your progress and the daily limits |
 | Replies you flag, with your question and note | So I can find and fix bad answers |
-| Problems you report, with the page, the time and your email address | So I can fix them and answer you |
+| Problems you report, with the page, the time, your email address and the error or reply they're about | So I can fix them and answer you |
 | The date you agreed to these pages, and which version | To show that you agreed |
 | Error reports and connection details, such as your IP address | To fix problems and stop abuse |
 
