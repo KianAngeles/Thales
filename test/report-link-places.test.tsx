@@ -126,6 +126,7 @@ describe("the account menu", () => {
 
     expect(report(item)).toEqual([page, time]);
     expect(item.isConnected).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Account menu for Sam" }));
   });
 });
 
@@ -196,7 +197,7 @@ describe("signed out", () => {
 
     expect([...group.children].map(words)).toEqual(["The fine print", "Privacy", "Terms", NAME]);
     expect([...drawn.children].map(words)).toEqual([...group.children].map(words));
-    expect(link.className).toBe(within(group).getByRole("link", { name: "Terms" }).className);
+    expect(link.className).toContain(within(group).getByRole("link", { name: "Terms" }).className);
     expect(screen.queryByText(LINE)).toBeNull();
     usesKeyboard(link);
     expect(report(link)).toEqual([page, time]);

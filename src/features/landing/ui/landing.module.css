@@ -534,6 +534,12 @@ html:has(.page) {
     transform 0.3s var(--glide);
 }
 
+/* One line on a phone: it may reach into the gap beside its column. Less than
+   the page's own padding, so it stays on screen when the column is the last. */
+.footerLinkLong {
+  margin-right: -20px;
+}
+
 .footerLink:hover {
   color: var(--gold-bright);
   transform: translateX(6px);

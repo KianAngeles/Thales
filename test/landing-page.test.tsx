@@ -242,6 +242,16 @@ describe("the page's styles", () => {
     expect(link).toMatch(/min-height: 44px;/);
   });
 
+  // Whether it fits on one line can only be seen in a browser.
+  it("let the report link reach past its narrow column, as the design file does", () => {
+    const page = serverPage().querySelector('footer a[href^="mailto:"]')!;
+    const drawn = [...design.querySelectorAll<HTMLElement>("footer a")].find((a) => words(a) === "Report a problem")!;
+
+    expect(page.className).toContain("footerLinkLong");
+    expect(css).toMatch(/^\.footerLinkLong \{[^}]*margin-right: -20px;/m);
+    expect(drawn.style.marginRight).toBe("-20px");
+  });
+
   it("animate only transform, opacity and the thread's dash", () => {
     const frames = [...css.matchAll(/@keyframes \w+ \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map(([, body]) => body);
     const animated = frames.flatMap((body) => [...body.matchAll(/([\w-]+):/g)].map(([, property]) => property));

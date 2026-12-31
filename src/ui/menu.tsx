@@ -270,6 +270,11 @@ export function Menu({
           return;
         }
 
+        // An email link leaves the page as it was, so focus needs a place on it.
+        if (item instanceof HTMLAnchorElement && item.protocol === "mailto:") {
+          triggerRef.current?.focus();
+        }
+
         changeOpen(false);
       }}
       onSubmit={() => {

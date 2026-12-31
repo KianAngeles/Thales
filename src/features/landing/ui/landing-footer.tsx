@@ -54,7 +54,7 @@ export function LandingFooter() {
                   {link.name}
                 </Link>
               ))}
-              {group.report ? <ReportProblemLink className={styles.footerLink} /> : null}
+              {group.report ? <ReportProblemLink className={`${styles.footerLink} ${styles.footerLinkLong}`} /> : null}
             </div>
           ))}
         </nav>
