@@ -1,28 +1,49 @@
 "use client";
 
-import type { MouseEvent } from "react";
-import {
-  CONTACT_ADDRESS,
-  PLAIN_REPORT_LINK,
-  reportLink,
-} from "@/src/features/support/domain/report-link";
+import { useContext, type MouseEvent } from "react";
+import { PLAIN_REPORT_LINK, reportLink } from "@/src/features/support/domain/report-link";
+import { CopyAddress } from "@/src/features/support/ui/copy-address";
+import { ReportFormContext, type ReportAbout } from "@/src/features/support/ui/report-form-context";
 
-// Also drawn on the global error page: no router, no context, no styles of its own.
+/**
+ * In the app, for a signed-in student, a button that opens the report form.
+ * Anywhere else an email link, with the address to copy: the global error page
+ * has no router, no context and no styles but its own.
+ */
 export function ReportProblemLink({
   label = "Report a problem",
   reference,
   messageId,
-  showAddress,
   role,
   className,
-}: {
+  address,
+}: ReportAbout & {
   label?: "Report a problem" | "Report";
-  reference?: string;
-  messageId?: string;
-  showAddress?: boolean;
   role?: "menuitem";
   className?: string;
+  /** The looks of what only a visitor sees: all of it, the address's line, and its button. */
+  address?: { box?: string; line?: string; copy?: string };
 }) {
+  const openForm = useContext(ReportFormContext);
+
+  if (openForm) {
+    return (
+      <button
+        type="button"
+        role={role}
+        aria-haspopup="dialog"
+        className={className}
+        onClick={(event) => {
+          // Safari doesn't focus a pressed button, and the form gives the focus back to what had it.
+          event.currentTarget.focus();
+          openForm({ reference, messageId });
+        }}
+      >
+        {label}
+      </button>
+    );
+  }
+
   // Set during the click, so the browser follows where the student is now.
   function fillIn(event: MouseEvent<HTMLAnchorElement>) {
     event.currentTarget.href = reportLink({
@@ -34,20 +55,12 @@ export function ReportProblemLink({
     });
   }
 
-  const link = (
-    <a href={PLAIN_REPORT_LINK} onClick={fillIn} role={role} className={className}>
-      {label}
-    </a>
-  );
-
-  if (!showAddress) return link;
-
   return (
-    <div>
-      {link}
-      <p>
-        <small>Opens your email app. You can also write to {CONTACT_ADDRESS}.</small>
-      </p>
+    <div className={address?.box}>
+      <a href={PLAIN_REPORT_LINK} onClick={fillIn} role={role} className={className}>
+        {label}
+      </a>{" "}
+      <CopyAddress className={address?.line} buttonClassName={address?.copy} />
     </div>
   );
 }

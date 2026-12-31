@@ -34,7 +34,10 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
             <Link href="/terms" prefetch={false} className={landing.navLink}>
               Terms
             </Link>
-            <ReportProblemLink className={landing.navLink} />
+            <ReportProblemLink
+              className={landing.navLink}
+              address={{ box: landing.report, line: landing.reportLine, copy: landing.copy }}
+            />
           </nav>
           <span>Made by a student, for students.</span>
         </div>

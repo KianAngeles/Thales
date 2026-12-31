@@ -93,8 +93,13 @@ Thales or see anyone else's files.
 
 ## Problem reports
 
-A problem a student reports is saved in the database. Four settings also email
-it to you through Cloudflare. Without all four, it is only saved.
+"Report a problem" opens a form for a signed-in student. Everyone else gets the
+contact address, with a button that copies it.
+
+A problem a student reports is saved in the database, and the account with the
+owner's email sees the newest 50 under "Problem reports" in Settings. Four
+settings also email it to you through Cloudflare. Without all four, it is only
+saved.
 
 - `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account that sends the email.
 - `CLOUDFLARE_EMAIL_TOKEN`: an API token that may send email from that account,

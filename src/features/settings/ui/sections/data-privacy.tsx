@@ -64,9 +64,8 @@ export function DataPrivacySection({
         }
       />
 
-      <div className="row-density border-t border-border px-4 text-ui [&_small]:text-meta [&_small]:text-faint">
+      <div className="row-density border-t border-border px-4 text-ui">
         <ReportProblemLink
-          showAddress
           className={`${legalLinkClassName} inline-flex rounded-row focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
         />
       </div>

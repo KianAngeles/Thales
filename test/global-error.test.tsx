@@ -30,12 +30,23 @@ describe("the global error page", () => {
 
     expect(used.size).toBeGreaterThan(5);
     // The class's own rule, not just one like `.ge-btn:hover` or `.ge-main`.
-    for (const name of used) expect(css).toMatch(new RegExp(`^\\.${name} \\{`, "m"));
+    for (const name of used) expect(css).toMatch(new RegExp(`^(\\.ge )?\\.${name} \\{`, "m"));
   });
 
   it("reads as separate words without its styles", () => {
     expect(body).toContain("Try again</button> <a");
     expect(body).toContain("</svg> Thales");
+  });
+
+  it("shows the address, with room on a phone and for a finger", () => {
+    const css = readFileSync("app/global-error.css", "utf8");
+
+    expect(body).toContain("<span>thales@kianangeles.dev</span> <button");
+    expect(css).toMatch(/^\.ge-address \{[^}]*flex-basis: 100%;[^}]*flex-wrap: wrap;/m);
+    // The status is for screen readers here too, with no globals.css.
+    expect(css).toMatch(/^\.ge \.sr-only \{[^}]*position: absolute;/m);
+    // The app has places that show it again on a wide screen.
+    expect(css).not.toMatch(/^\.sr-only/m);
   });
 
   it("goes to the app's Home, not the public page", () => {
@@ -66,7 +77,7 @@ describe("the global error page", () => {
     expect(takenOver).toBe(false);
   });
 
-  it("opens a report email with the reference, and nothing else about anyone", () => {
+  it("opens a report email with the reference, and nothing else about anyone", async () => {
     report.id = "7f3a";
     window.history.replaceState(null, "", "/here?token=secret#private");
     // The page above was drawn into the whole document too.
@@ -83,6 +94,10 @@ describe("the global error page", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "Report a problem" }));
     window.removeEventListener("click", hear);
+    // With no app around it, there is no form to open.
+    expect(screen.queryByRole("button", { name: "Report a problem" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Copy address" }));
+    await screen.findByText("Could not copy it. Select the address instead.");
     cleanup();
     report.id = null;
     window.history.replaceState(null, "", "/");

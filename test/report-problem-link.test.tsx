@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reportLink } from "@/src/features/support/domain/report-link";
 import { ReportProblemLink } from "@/src/features/support/ui/report-problem-link";
 
+// Outside the app, or signed out: the address. The form is in test/report-form.test.tsx.
+
 const bare = "mailto:thales@kianangeles.dev?subject=Problem%20in%20Thales";
-const note = "Opens your email app. You can also write to thales@kianangeles.dev.";
+const address = "thales@kianangeles.dev";
 const now = new Date("2026-12-31T07:40:00Z");
 
 // Last to hear a click. Stops jsdom from trying to follow the address.
@@ -44,7 +46,10 @@ describe("the report link", () => {
   it("is a plain email link before any click, and without JavaScript", () => {
     const html = renderToStaticMarkup(<ReportProblemLink reference="7f3a" messageId="cm1" />);
 
-    expect(html).toBe(`<a href="${bare}">Report a problem</a>`);
+    // Whole words with no styles, and none of its own: the global error page has only its own stylesheet.
+    expect(html).toBe(
+      `<div><a href="${bare}">Report a problem</a> <div><span>${address}</span> <button type="button" aria-live="off">Copy address</button> <span role="status" class="sr-only"></span></div></div>`,
+    );
   });
 
   it("fills in where the student is when clicked, not when drawn", () => {
@@ -104,22 +109,58 @@ describe("the report link", () => {
     expect(decodeURIComponent(followed!)).toContain("Time: 31 Dec 2026, 7:40 AM (UTC)");
   });
 
-  it("takes a role and a class, and no other look", () => {
-    render(<ReportProblemLink role="menuitem" className="row" />);
+  it("takes its place's looks, and has no style of its own", () => {
+    const { container } = render(<ReportProblemLink className="link" address={{ box: "box", line: "line", copy: "copy" }} />);
 
-    const item = screen.getByRole("menuitem", { name: "Report a problem" });
-    expect(item.tagName).toBe("A");
-    expect(item.className).toBe("row");
+    expect(anchor().className).toBe("link");
+    expect(container.firstElementChild!.className).toBe("box");
+    expect(screen.getByText(address).parentElement!.className).toBe("line");
+    expect(screen.getByRole("button").className).toBe("copy");
+    expect(container.querySelectorAll("[style]")).toHaveLength(0);
+  });
+});
+
+describe("the Copy address button", () => {
+  const button = () => screen.getByRole("button");
+  const status = () => screen.getByRole("status");
+  const press = () => act(async () => { fireEvent.click(button()); });
+  const clipboard = (value: unknown) => vi.stubGlobal("navigator", { clipboard: value });
+
+  beforeEach(() => { vi.useFakeTimers({ now, toFake: ["Date", "setTimeout", "clearTimeout"] }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("copies the address and says so, then goes back", async () => {
+    const writeText = vi.fn(async () => {});
+    clipboard({ writeText });
+    render(<ReportProblemLink reference="7f3a" />);
+    await press();
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(address);
+    expect(button().textContent).toBe("Copied");
+    expect(status().textContent).toBe("Copied");
+    expect(status().className).toBe("sr-only");
+
+    act(() => { vi.advanceTimersByTime(2_000); });
+    expect(button().textContent).toBe("Copy address");
+    expect(status().textContent).toBe("");
   });
 
-  it("shows the address underneath only when asked", () => {
-    const { container, rerender } = render(<ReportProblemLink />);
-    expect(container.textContent).toBe("Report a problem");
+  it.each([
+    ["refuses", { writeText: async () => { throw new DOMException("no", "NotAllowedError"); } }],
+    ["has no clipboard", undefined],
+  ])("says so when the browser %s, and leaves the address to select", async (_, value) => {
+    clipboard(value);
+    render(<ReportProblemLink />);
+    await press();
 
-    rerender(<ReportProblemLink showAddress />);
+    expect(button().textContent).toBe("Copy address");
+    expect(status().textContent).toBe("Could not copy it. Select the address instead.");
+    // For everyone to see, not only to hear.
+    expect(status().className).toBe("");
+    expect(screen.getByText(address).closest("a, button")).toBeNull();
 
-    expect(container.querySelector("small")?.textContent).toBe(note);
-    // No class: the global error page has only its own stylesheet.
-    expect(container.querySelectorAll("[class], [style]")).toHaveLength(0);
+    clipboard({ writeText: async () => {} });
+    await press();
+    expect(status().textContent).toBe("Copied");
   });
 });

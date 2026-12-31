@@ -7,6 +7,7 @@ import { TimeZoneSync } from "@/src/ui/app/time-zone-sync";
 import { UsageProvider } from "@/src/features/usage/ui/usage-context";
 import { resolveAppShellViewer } from "@/src/server/auth/session";
 import { sweepOldReportsLater } from "@/src/features/support/server/reports";
+import { ReportFormProvider } from "@/src/features/support/ui/report-form-provider";
 import { readPreferencesForCurrentUser } from "@/src/features/settings/server/read";
 import { listStudyPartnerSessionsForCurrentUser } from "@/src/features/study-partner/server/sessions";
 import { getUsageSnapshotForUser } from "@/src/features/usage/server/period";
@@ -52,34 +53,36 @@ export default async function AppShellLayout({
     <SignInPromptProvider signedIn={Boolean(appUser)}>
       <UsageProvider initialUsage={usage}>
         <AskWidgetProvider>
-          <div className="min-h-screen bg-background">
-            <div className="flex min-h-screen w-full flex-col lg:flex-row">
-              <AppSidebar
-                chats={chats}
-                counts={counts}
-                userEmail={appUser?.email ?? null}
-                userDisplayName={appUser?.displayName ?? null}
-              />
-              {/* min-w-0 is load-bearing: a flex item defaults to min-width:auto,
-                  so without it any wide child (a scrolling grid, a code block, a
-                  table) pushes this column past the viewport instead of letting
-                  its own scroll container handle the overflow. */}
-              <main className="min-w-0 flex-1 px-6 pt-8 pb-24 lg:px-8 lg:pb-8">{children}</main>
+          <ReportFormProvider signedIn={Boolean(appUser)}>
+            <div className="min-h-screen bg-background">
+              <div className="flex min-h-screen w-full flex-col lg:flex-row">
+                <AppSidebar
+                  chats={chats}
+                  counts={counts}
+                  userEmail={appUser?.email ?? null}
+                  userDisplayName={appUser?.displayName ?? null}
+                />
+                {/* min-w-0 is load-bearing: a flex item defaults to min-width:auto,
+                    so without it any wide child (a scrolling grid, a code block, a
+                    table) pushes this column past the viewport instead of letting
+                    its own scroll container handle the overflow. */}
+                <main className="min-w-0 flex-1 px-6 pt-8 pb-24 lg:px-8 lg:pb-8">{children}</main>
+              </div>
+              {/* Gated by not mounting it, the way TimeZoneSync below is, rather
+                  than by hiding it in CSS: turned off, the widget's client code
+                  never reaches the browser at all. */}
+              {preferences.floatingAskWidget ? (
+                <ChatWidget preferredProvider={preferences.preferredProvider} />
+              ) : null}
+              {/*
+                Only for signed-in users. Its effect fires syncTimeZoneAction on
+                every load, and anonymously the "already stored" guard can never
+                match, so it would call a server action that redirects — bouncing
+                a visitor off the page they just landed on.
+              */}
+              {appUser ? <TimeZoneSync storedTimeZone={appUser.timeZone} /> : null}
             </div>
-            {/* Gated by not mounting it, the way TimeZoneSync below is, rather
-                than by hiding it in CSS: turned off, the widget's client code
-                never reaches the browser at all. */}
-            {preferences.floatingAskWidget ? (
-              <ChatWidget preferredProvider={preferences.preferredProvider} />
-            ) : null}
-            {/*
-              Only for signed-in users. Its effect fires syncTimeZoneAction on
-              every load, and anonymously the "already stored" guard can never
-              match, so it would call a server action that redirects — bouncing
-              a visitor off the page they just landed on.
-            */}
-            {appUser ? <TimeZoneSync storedTimeZone={appUser.timeZone} /> : null}
-          </div>
+          </ReportFormProvider>
         </AskWidgetProvider>
       </UsageProvider>
     </SignInPromptProvider>

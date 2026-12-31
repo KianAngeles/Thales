@@ -52,7 +52,12 @@ const panelWidths = {
   xl: "max-w-4xl",
 } as const;
 
-function focusableElements(panel: HTMLElement) {
+/** Whether a dialog covers the page, for a layer under it that also hears Escape. */
+export function isDialogOpen() {
+  return openDialogs.length > 0;
+}
+
+export function focusableElements(panel: HTMLElement) {
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (element) =>
       element.tabIndex >= 0 &&

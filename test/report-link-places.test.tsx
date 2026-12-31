@@ -6,11 +6,15 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Every place that has the report link, and what its email says there. The link
-// itself is in test/report-problem-link.test.tsx, and the saved id that the
-// server sends is in test/chat-quiz-offer.test.tsx.
+// Every place that has the report link. Signed in, it opens the form, and here
+// is what the form then sends. Elsewhere it gives the address, and here is what
+// its email says. The form is in test/report-form.test.tsx, the address in
+// test/report-problem-link.test.tsx, and the saved id that the server sends in
+// test/chat-quiz-offer.test.tsx.
 
-const mocks = vi.hoisted(() => ({ session: "" }));
+const mocks = vi.hoisted(() => ({ session: "", send: vi.fn() }));
+
+vi.mock("@/src/features/support/actions/report", () => ({ sendReportAction: mocks.send }));
 
 vi.mock("next/link", () => ({
   default: ({ prefetch, ...props }: ComponentProps<"a"> & { prefetch?: boolean }) => <a data-prefetch={String(prefetch)} {...props} />,
@@ -39,6 +43,7 @@ import LegalLayout from "@/app/(legal)/layout";
 import { LandingFooter } from "@/src/features/landing/ui/landing-footer";
 import { ResearchChat } from "@/src/features/research/ui/research-chat";
 import { DataPrivacySection } from "@/src/features/settings/ui/sections/data-privacy";
+import { ReportFormProvider } from "@/src/features/support/ui/report-form-provider";
 import { StudyPartnerMessageThread } from "@/src/features/study-partner/ui/study-partner-message-thread";
 import { StudyPartnerWorkspace } from "@/src/features/study-partner/ui/study-partner-workspace";
 import { ChatWidget } from "@/src/features/study-partner/ui/widget/chat-widget";
@@ -48,7 +53,9 @@ import { UserProfileCard } from "@/src/ui/layout/user-profile-card";
 import { ToastProvider } from "@/src/ui/toast-context";
 
 const NAME = "Report a problem";
-const LINE = "Opens your email app. You can also write to thales@kianangeles.dev.";
+const ADDRESS = "thales@kianangeles.dev";
+/** Inside the app, signed in. */
+const inApp = (ui: ReactElement) => render(<ReportFormProvider signedIn>{ui}</ReportFormProvider>);
 const words = (node: Element | null) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
 
 // Last to hear a click. Stops jsdom from trying to follow the address.
@@ -62,8 +69,20 @@ const hear = (event: Event) => {
   event.preventDefault();
 };
 
+/** Opens the form, sends it, closes it, and returns what was sent. */
+async function report(opener: HTMLElement) {
+  fireEvent.click(opener);
+  const form = within(screen.getByRole("dialog", { name: NAME }));
+  fireEvent.change(form.getByRole("textbox"), { target: { value: "It broke here." } });
+  await act(async () => { fireEvent.click(form.getByRole("button", { name: "Send" })); });
+  fireEvent.click(form.getByRole("button", { name: "Close" }));
+  // Left out of the form means left out here.
+  return JSON.parse(JSON.stringify(mocks.send.mock.lastCall![0]));
+}
+const sent = (more: object = {}) => ({ text: "It broke here.", path: "/here", ...more });
+
 /** Clicks a link and returns what its email says under the "---". */
-function report(link: HTMLElement) {
+function email(link: HTMLElement) {
   followed = null;
   takenOver = false;
   fireEvent.click(link);
@@ -75,15 +94,21 @@ function report(link: HTMLElement) {
 const page = "Page: /here";
 const time = expect.stringMatching(/^Time: /);
 
-const usesKeyboard = (link: HTMLElement) => {
-  expect(link.tagName).toBe("A");
-  expect(link.getAttribute("href")).toMatch(/^mailto:/);
-  expect(link.getAttribute("tabindex")).toBeNull();
+const usesKeyboard = (control: HTMLElement) => {
+  expect(control.getAttribute("tabindex")).toBeNull();
+  if (control.tagName === "BUTTON") {
+    // Not the submit button of a form around it.
+    expect(control.getAttribute("type")).toBe("button");
+  } else {
+    expect(control.tagName).toBe("A");
+    expect(control.getAttribute("href")).toMatch(/^mailto:/);
+  }
 };
 const hasRing = (link: HTMLElement) => expect(link.className).toContain("focus-visible:ring-2");
 
 beforeEach(() => {
   mocks.session = "";
+  mocks.send.mockResolvedValue({ ok: true });
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
   window.history.replaceState(null, "", "/here?token=secret#private");
@@ -98,7 +123,7 @@ afterEach(() => {
 
 describe("the account menu", () => {
   const open = () => {
-    render(<UserProfileCard email="sam@example.test" displayName="Sam" />);
+    inApp(<UserProfileCard email="sam@example.test" displayName="Sam" />);
     fireEvent.click(screen.getByRole("button", { name: "Account menu for Sam" }));
     return screen.getAllByRole("menuitem");
   };
@@ -108,7 +133,7 @@ describe("the account menu", () => {
 
     expect(items.map(words)).toEqual(["Settings", NAME, "Sign out"]);
     expect(items[1]!.className).toBe(items[0]!.className);
-    expect(screen.queryByText(LINE)).toBeNull();
+    expect(screen.queryByText(ADDRESS)).toBeNull();
   });
 
   it("is reached with the arrow keys", () => {
@@ -121,42 +146,55 @@ describe("the account menu", () => {
     expect(document.activeElement).toBe(signOut);
   });
 
-  it("is still followed, with the page filled in, though the menu closes on the click", () => {
+  it("opens the form, though the menu closes on the click", async () => {
     const item = open()[1]!;
 
-    expect(report(item)).toEqual([page, time]);
+    usesKeyboard(item);
+    expect(await report(item)).toEqual(sent());
     expect(item.isConnected).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Account menu for Sam" }));
   });
 });
 
 describe("Settings", () => {
-  it("has it in Data & privacy, with the address", () => {
-    render(<ToastProvider><DataPrivacySection accountDeletionEnabled needsNewInvite={false} storageUsedBytes={0} /></ToastProvider>);
+  it("has it in Data & privacy", async () => {
+    inApp(<ToastProvider><DataPrivacySection accountDeletionEnabled needsNewInvite={false} storageUsedBytes={0} /></ToastProvider>);
     const section = screen.getByRole("region", { name: "Data & privacy" });
-    const link = within(section).getByRole("link", { name: NAME });
+    const link = within(section).getByRole("button", { name: NAME });
 
-    expect(within(section).getByText(LINE)).toBeTruthy();
-    // The address line is a paragraph, so the browser would break it out of one.
-    expect(link.closest("p")).toBeNull();
+    expect(section.textContent).not.toMatch(/email app|kianangeles/);
     usesKeyboard(link);
     hasRing(link);
-    expect(report(link)).toEqual([page, time]);
+    expect(await report(link)).toEqual(sent());
   });
 });
 
 describe("the error pages", () => {
   const error = Object.assign(new Error("secret words"), { digest: "7f3a" });
 
-  it.each(["app", "workspace"] as const)("have it beside Try again, with the reference (%s)", (boundary) => {
-    render(<ErrorRecovery error={error} retry={() => {}} boundary={boundary} title="Broken" description="Try again." />);
+  const beside = (control: HTMLElement) => {
+    expect(screen.getByRole("button", { name: "Try again" }).parentElement!.contains(control)).toBe(true);
+    usesKeyboard(control);
+    hasRing(control);
+  };
+
+  it("inside the app has it beside Try again, and its form knows the reference", async () => {
+    inApp(<ErrorRecovery error={error} retry={() => {}} boundary="workspace" title="Broken" description="Try again." />);
+    const link = screen.getByRole("button", { name: NAME });
+
+    beside(link);
+    expect(screen.queryByText(ADDRESS)).toBeNull();
+    expect(await report(link)).toEqual(sent({ reference: "7f3a" }));
+  });
+
+  it("outside it has the email link there, with the reference, and the address under the row", () => {
+    render(<ErrorRecovery error={error} retry={() => {}} boundary="app" title="Broken" description="Try again." />);
     const link = screen.getByRole("link", { name: NAME });
 
-    expect(screen.getByRole("button", { name: "Try again" }).parentElement!.contains(link)).toBe(true);
-    expect(screen.getByText(LINE)).toBeTruthy();
-    usesKeyboard(link);
-    hasRing(link);
-    expect(report(link)).toEqual([page, time, "Reference: 7f3a"]);
+    beside(link);
+    beside(screen.getByRole("button", { name: "Copy address" }));
+    expect(screen.getByText(ADDRESS).parentElement!.className).toContain("basis-full");
+    expect(email(link)).toEqual([page, time, "Reference: 7f3a"]);
   });
 
   // Clicked in test/global-error.test.tsx: React hears nothing on a whole
@@ -168,18 +206,14 @@ describe("the error pages", () => {
 
     expect(words(link!)).toBe(NAME);
     expect(link!.className).toBe(home!.className);
-    expect(words(row.querySelector("p"))).toBe(LINE);
+    expect(words(link!.nextElementSibling)).toBe(`${ADDRESS} Copy address`);
     usesKeyboard(link!);
-
-    const css = readFileSync("app/global-error.css", "utf8");
-    expect(css).toMatch(/^\.ge-actions > div \{/m);
-    expect(css).toMatch(/^\.ge-actions p \{/m);
   });
 
   it("read as separate words on the global one when its styles fail to load", () => {
     const html = renderToStaticMarkup(<GlobalError error={error} retry={() => {}} />);
 
-    expect(html).toMatch(/Go to Home<\/a>\s*<div><a [^>]*>Report a problem<\/a><p><small>/);
+    expect(html).toMatch(/Go to Home<\/a> <div[^>]*><a [^>]*>Report a problem<\/a> <div[^>]*><span>thales@kianangeles\.dev<\/span> <button [^>]*>Copy address<\/button>/);
   });
 });
 
@@ -189,18 +223,20 @@ describe("signed out", () => {
     return within(screen.getByRole("navigation", { name: "Footer" }));
   };
 
-  it("the home page has it under The fine print, as the design file does", () => {
-    const link = nav(<LandingFooter />).getByRole("link", { name: NAME });
-    const group = link.parentElement!;
+  it("the home page has it under its groups of links, as the design file does", () => {
+    const footer = nav(<LandingFooter />);
+    const link = footer.getByRole("link", { name: NAME });
+    const groups = screen.getByRole("navigation", { name: "Footer" });
     const design = new DOMParser().parseFromString(readFileSync("docs/brand/home-page/prototype.html", "utf8"), "text/html");
-    const drawn = [...design.querySelectorAll("p")].find((p) => words(p) === "The fine print")!.parentElement!;
+    const drawn = [...design.querySelectorAll("p")].find((p) => words(p) === "The fine print")!.parentElement!.parentElement!;
+    const parts = (root: Element) => [...root.children].map((part) => [...part.children].map(words));
 
-    expect([...group.children].map(words)).toEqual(["The fine print", "Privacy", "Terms", NAME]);
-    expect([...drawn.children].map(words)).toEqual([...group.children].map(words));
-    expect(link.className).toContain(within(group).getByRole("link", { name: "Terms" }).className);
-    expect(screen.queryByText(LINE)).toBeNull();
+    expect(parts(groups).slice(2)).toEqual([["The fine print", "Privacy", "Terms"], [NAME, `${ADDRESS} Copy address`]]);
+    expect(parts(drawn)).toEqual(parts(groups));
+    expect(link.className).toBe(footer.getByRole("link", { name: "Terms" }).className);
     usesKeyboard(link);
-    expect(report(link)).toEqual([page, time]);
+    usesKeyboard(footer.getByRole("button", { name: "Copy address" }));
+    expect(email(link)).toEqual([page, time]);
   });
 
   it("the Privacy and Terms pages have it in their footer", () => {
@@ -209,9 +245,10 @@ describe("signed out", () => {
 
     expect(footer.getAllByRole("link").map(words)).toEqual(["Privacy", "Terms", NAME]);
     expect(link.className).toBe(footer.getByRole("link", { name: "Terms" }).className);
-    expect(screen.queryByText(LINE)).toBeNull();
+    expect(footer.getByText(ADDRESS)).toBeTruthy();
     usesKeyboard(link);
-    expect(report(link)).toEqual([page, time]);
+    usesKeyboard(footer.getByRole("button", { name: "Copy address" }));
+    expect(email(link)).toEqual([page, time]);
   });
 });
 
@@ -223,73 +260,71 @@ it("nothing in the CSP stops a link to an email address", () => {
 });
 
 describe("a project chat reply", () => {
-  const chat = (reply: object) => render(
+  const chat = (reply: object) => inApp(
     <ResearchChat projectId="p1" projectTitle="P" sourceCount={2} sessionId="s1"
       initialTurns={[
         { role: "user", text: "What does Smith say?" },
         { role: "assistant", text: "Smith says X.", provider: "openai", model: "m", messageId: "m1", canAskAgain: true, ...reply },
       ]} />,
   );
-  const link = () => screen.getByRole("link", { name: "Report" });
+  const link = () => screen.getByRole("button", { name: "Report" });
 
-  it("has it beside Flag, with the same look", () => {
+  it("has it beside Flag, with the same look", async () => {
     chat({});
     const flag = screen.getByRole("button", { name: "Flag" });
 
     expect(link().parentElement).toBe(flag.parentElement);
     for (const name of flag.className.split(" ")) expect(link().classList.contains(name), name).toBe(true);
     usesKeyboard(link());
-    expect(report(link())).toEqual([page, time, "Reply: m1"]);
-    expect(screen.queryByText(LINE)).toBeNull();
+    expect(await report(link())).toEqual(sent({ messageId: "m1" }));
   });
 
-  it("keeps it while the form is open, and pressing it doesn't close the form", () => {
+  it("keeps it while the flag form is open, and pressing it neither sends nor closes that form", async () => {
     chat({});
     fireEvent.click(screen.getByRole("button", { name: "Flag" }));
 
-    expect(report(link())).toEqual([page, time, "Reply: m1"]);
+    expect(await report(link())).toEqual(sent({ messageId: "m1" }));
     expect(screen.getByRole("group", { name: "What's wrong?" })).toBeTruthy();
   });
 
-  it("keeps it once flagged", () => {
+  it("keeps it once flagged", async () => {
     chat({ flag: { reason: "WRONG_PAPER", note: "my private note" } });
 
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
-    expect(report(link())).toEqual([page, time, "Reply: m1"]);
+    expect(await report(link())).toEqual(sent({ messageId: "m1" }));
   });
 
   it("has none where there is no Flag", () => {
     chat({ provider: undefined });
-    expect(screen.queryByRole("link", { name: "Report" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
   });
 });
 
 describe.each(["default", "immersive"] as const)("the %s thread", (variant) => {
-  const thread = (reply: object) => render(
+  const thread = (reply: object) => inApp(
     <StudyPartnerMessageThread variant={variant} messages={[
       { id: "ask", role: "USER", content: "Hello", createdAt: new Date("2026-12-24") },
       { id: "cm1", role: "ASSISTANT", content: "Hi there.", createdAt: new Date("2026-12-24"), provider: "GEMINI", model: "m", ...reply },
     ]} />,
   );
 
-  it("has it beside Copy, under the reply and not under the question", () => {
+  it("has it beside Copy, under the reply and not under the question", async () => {
     thread({});
-    const link = screen.getByRole("link", { name: "Report" });
+    const link = screen.getByRole("button", { name: "Report" });
 
     expect(link.parentElement).toBe(screen.getByRole("button", { name: "Copy reply" }).parentElement);
     usesKeyboard(link);
     hasRing(link);
-    expect(report(link)).toEqual([page, time, "Reply: cm1"]);
-    expect(screen.queryByText(LINE)).toBeNull();
+    expect(await report(link)).toEqual(sent({ messageId: "cm1" }));
   });
 
-  it("has none while the reply has only its temporary id, then the saved one", () => {
+  it("has none while the reply has only its temporary id, then the saved one", async () => {
     thread({ id: "local-assistant-1" });
-    expect(screen.queryByRole("link", { name: "Report" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
     cleanup();
 
     thread({ id: "local-assistant-1", savedId: "saved-2" });
-    expect(report(screen.getByRole("link", { name: "Report" }))).toEqual([page, time, "Reply: saved-2"]);
+    expect(await report(screen.getByRole("button", { name: "Report" }))).toEqual(sent({ messageId: "saved-2" }));
   });
 });
 
@@ -315,12 +350,12 @@ const surfaces = {
     if (messages.length) mocks.session = "chat";
     const sessions = messages.length ? [{ id: "chat", title: "Chat", document: null, messages }] : [];
     await act(async () => {
-      render(<StudyPartnerWorkspace sessions={sessions as never} attachmentOptions={[]} askAboutSelection={false} preferredProvider="GEMINI" />);
+      inApp(<StudyPartnerWorkspace sessions={sessions as never} attachmentOptions={[]} askAboutSelection={false} preferredProvider="GEMINI" />);
     });
     return document.getElementById("study-partner-message-input")!;
   },
   "the small window": async () => {
-    await act(async () => { render(<ChatWidget preferredProvider="GEMINI" />); });
+    await act(async () => { inApp(<ChatWidget preferredProvider="GEMINI" />); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open the study helper" })); });
     return screen.getByRole("textbox", { name: "Message Thales" });
   },
@@ -330,7 +365,7 @@ describe.each(Object.entries(surfaces))("a Study Partner reply in %s", (name, op
   let saved: object[];
   let answer: ReturnType<typeof heldStream>;
   let accepted: Response;
-  const link = () => screen.queryByRole("link", { name: "Report" });
+  const link = () => screen.queryByRole("button", { name: "Report" });
 
   beforeEach(() => {
     saved = [];
@@ -361,9 +396,7 @@ describe.each(Object.entries(surfaces))("a Study Partner reply in %s", (name, op
     // The same reply, not a new one drawn in its place.
     expect(screen.getByText(chunk.text)).toBe(text);
     hasRing(link()!);
-    expect(report(link()!)).toEqual([page, time, "Reply: turn-2"]);
-    expect(followed).not.toContain("local-");
-    expect(screen.queryByText(LINE)).toBeNull();
+    expect(await report(link()!)).toEqual(sent({ messageId: "turn-2" }));
   });
 
   it("shows none when the server sends no id", async () => {
@@ -395,7 +428,9 @@ describe.each(Object.entries(surfaces))("a Study Partner reply in %s", (name, op
     ];
     await open(saved);
 
-    expect(screen.getAllByRole("link", { name: "Report" }).map((each) => report(each)[2])).toEqual(["Reply: a1", "Reply: a2"]);
+    const [first, second] = screen.getAllByRole("button", { name: "Report" });
+    expect(await report(first!)).toEqual(sent({ messageId: "a1" }));
+    expect(await report(second!)).toEqual(sent({ messageId: "a2" }));
   });
 
   it("keeps the same id when a quiz offer becomes its quiz", async () => {
@@ -406,7 +441,7 @@ describe.each(Object.entries(surfaces))("a Study Partner reply in %s", (name, op
     expect(link()).toBeNull();
     await answer.send({ ...done, messageId });
     await answer.end();
-    expect(report(link()!)[2]).toBe(`Reply: ${messageId}`);
+    expect(await report(link()!)).toEqual(sent({ messageId }));
 
     accepted = new Response([
       meta, { type: "chunk", text: "Your quiz is ready." },
@@ -415,7 +450,7 @@ describe.each(Object.entries(surfaces))("a Study Partner reply in %s", (name, op
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Make quiz/ })); });
 
     expect(screen.getByRole("link", { name: /Start quiz/ })).toBeTruthy();
-    expect(report(link()!)[2]).toBe(`Reply: ${messageId}`);
+    expect(await report(link()!)).toEqual(sent({ messageId }));
   });
 });
 
@@ -432,6 +467,35 @@ it("leaves focus where it is when the saved id arrives", async () => {
   await answer.send({ ...done, messageId: "turn-2" });
   await answer.end();
 
-  expect(screen.getByRole("link", { name: "Report" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Report" })).toBeTruthy();
   expect(document.activeElement).toBe(copy);
+});
+
+it("leaves the small window open when Escape closes the form over it", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ sessionId: "chat", documentId: null, documentTitle: null, messages: [
+    { id: "a1", role: "ASSISTANT", content: "One.", createdAt: new Date("2026-12-24") },
+  ] })));
+  await surfaces["the small window"]();
+  const opener = screen.getByRole("button", { name: "Report" });
+  const helper = () => screen.queryByRole("dialog", { name: "Study helper" });
+  const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  let answer!: (result: object) => void;
+  mocks.send.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+
+  fireEvent.click(opener);
+  const form = () => screen.queryByRole("dialog", { name: NAME });
+  fireEvent.change(within(form()!).getByRole("textbox"), { target: { value: "It broke here." } });
+  await act(async () => { fireEvent.click(within(form()!).getByRole("button", { name: "Send" })); });
+  // While it sends, Escape closes neither.
+  escape();
+  expect([form(), helper()]).not.toContain(null);
+
+  await act(async () => { answer({ ok: false, message: "No." }); });
+  escape();
+  expect(form()).toBeNull();
+  expect(helper()).not.toBeNull();
+  expect(document.activeElement).toBe(opener);
+
+  escape();
+  expect(helper()).toBeNull();
 });

@@ -6,6 +6,7 @@ import { GeneralSection } from "@/src/features/settings/ui/sections/general";
 import { InvitesSection } from "@/src/features/settings/ui/sections/invites";
 import { NotificationsSection } from "@/src/features/settings/ui/sections/notifications";
 import { PlanSection } from "@/src/features/settings/ui/sections/plan";
+import { ReportsSection } from "@/src/features/settings/ui/sections/reports";
 import { ResearchSection } from "@/src/features/settings/ui/sections/research";
 import { StreaksSection } from "@/src/features/settings/ui/sections/streaks";
 import { StudyPartnerSection } from "@/src/features/settings/ui/sections/study-partner";
@@ -23,6 +24,7 @@ import {
 import { getFlashcardCountForCurrentUser } from "@/src/features/flashcards/server/flashcards";
 import { listInvites } from "@/src/features/settings/server/invites";
 import { readPreferences } from "@/src/features/settings/server/read";
+import { listReports } from "@/src/features/support/server/reports";
 import { resolveTimeZone } from "@/src/lib/time/zone";
 import { openRouterModels } from "@/src/lib/ai/providers/openrouter-models";
 import { nextProviderLabel } from "@/src/lib/ai/turn-attempts";
@@ -91,8 +93,8 @@ export async function SettingsContent({
   // Only for the reset row's confirmation, which has to name what it is about
   // to touch rather than say "all cards" over an unknown number.
   const flashcardCount = await getFlashcardCountForCurrentUser();
-  // Null for a student, whose page then has no trace of the section.
-  const invites = isOwnerEmail(appUser.email) ? await listInvites() : null;
+  // Null for a student, whose page then has no trace of these sections.
+  const owner = isOwnerEmail(appUser.email) ? { invites: await listInvites(), reports: await listReports() } : null;
 
   const providerLabel = getProviderLabel(
     currentUser?.authUser.app_metadata?.provider,
@@ -108,7 +110,7 @@ export async function SettingsContent({
   return (
     <SettingsShell
       initialSection={initialSection}
-      {...(invites ? { ownerGroup: OWNER_SETTINGS_GROUP } : {})}
+      {...(owner ? { ownerGroup: OWNER_SETTINGS_GROUP } : {})}
     >
       {/* Page order. It matches SETTINGS_GROUPS, which the section nav is
           drawn from. */}
@@ -178,7 +180,8 @@ export async function SettingsContent({
         needsNewInvite={needsInvite(appUser.email)}
         storageUsedBytes={storageUsedBytes}
       />
-      {invites ? <InvitesSection invites={invites} inviteOnly={isInviteOnly()} /> : null}
+      {owner ? <InvitesSection invites={owner.invites} inviteOnly={isInviteOnly()} /> : null}
+      {owner ? <ReportsSection reports={owner.reports} timeZone={timeZone} /> : null}
     </SettingsShell>
   );
 }

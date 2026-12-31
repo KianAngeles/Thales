@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { SVGProps } from "react";
 import { AskAboutSelection } from "@/src/features/study-partner/ui/widget/ask-about-selection";
 import { useRegisterAskWidgetHandler } from "@/src/features/study-partner/ui/widget/ask-widget-context";
+import { isDialogOpen } from "@/src/ui/dialog";
 import { MessageIcon } from "@/src/ui/icons";
 import { DocumentIcon, SendIcon } from "@/src/features/study-partner/ui/icons";
 import { QuizActionCard } from "@/src/features/study-partner/ui/quiz-action-card";
@@ -361,6 +362,9 @@ export function ChatWidget({
     }
 
     function handleKeyDown(event: KeyboardEvent) {
+      // A dialog over this window, such as the report form, takes its own Escape.
+      if (event.defaultPrevented || isDialogOpen()) return;
+
       if (event.key === "Escape") {
         if (expanded) {
           setExpanded(false);

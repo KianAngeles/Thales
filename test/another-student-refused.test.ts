@@ -467,8 +467,8 @@ describe("nothing is left out", () => {
     // Its reply id opens nothing: it is only saved as text, for the owner.
     "sendReportAction",
   ];
-  // Nobody but the owner of Thales may call these: test/invited-students.test.tsx.
-  const ownerOnly = ["inviteStudentsAction", "removeInviteAction"];
+  // Nobody but the owner of Thales may call these: test/invited-students.test.tsx and test/owner-reports.test.tsx.
+  const ownerOnly = ["inviteStudentsAction", "removeInviteAction", "deleteReportAction"];
   const routesWithoutId = [
     "GET auth/callback", "GET auth/google", "GET auth/google/link", "POST csp-report", "POST errors/client", "GET export", "GET health/db", "GET usage",
   ];
